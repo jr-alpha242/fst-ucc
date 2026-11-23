@@ -1,0 +1,18 @@
+
+# Variables d'environnement
+.env
+
+# Dépendances Composer
+/vendor/
+
+# Fichiers temporaires
+*.log
+*.tmp
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+
+# Fichiers d'éditeur
+.vscode/
+.idea/

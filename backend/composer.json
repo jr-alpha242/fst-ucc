@@ -1,0 +1,20 @@
+{
+    "name": "fst-ucc/backend",
+    "description": "Backend PHP natif de l'application de gestion des candidatures FST-UCC.",
+    "type": "project",
+    "autoload": {
+        "psr-4": {
+            "FstUcc\\Backend\\": "src/"
+        }
+    },
+    "authors": [
+        {
+            "name": "Junior botandi"
+        }
+    ],
+    "require": {
+        "vlucas/phpdotenv": "^5.8",
+        "spomky-labs/otphp": "11.5",
+        "endroid/qr-code": "6.2"
+    }
+}

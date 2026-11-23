@@ -1,0 +1,9 @@
+Options -Indexes
+RewriteEngine On
+
+# Laisser Apache servir directement les fichiers et dossiers existants
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+
+# Transmettre les autres requ?tes au routeur PHP
+RewriteRule ^ index.php [QSA,L]

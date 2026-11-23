@@ -1,0 +1,60 @@
+# Variables d'environnement et secrets
+.env
+.env.*
+!.env.example
+!.env.dist
+
+# Dépendances
+node_modules/
+vendor/
+
+# Fichiers générés
+dist/
+build/
+coverage/
+.cache/
+.tmp/
+temp/
+
+# Journaux
+*.log
+logs/
+
+# Fichiers temporaires
+*.tmp
+*.bak
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Sauvegardes de bases de données
+*.sql.bak
+*.sql.gz
+*.dump
+*.backup
+
+# Sauvegardes du projet
+backups/
+backup/
+*.zip
+*.rar
+
+# Fichiers locaux d'éditeurs
+.idea/
+# Documents personnels et pièces de candidature
+docs/candidatures/
+docs/test-releve-bac.pdf
+tests/documents/
+
+# QR code et documents de test sensibles
+backend/qr-code-2fa.png
+backend/piece-test.pdf
+backend/piece-test.txt
+
+# Scripts et fichiers locaux de vérification
+backend/public/verification-env.php
+backend/verifier-mot-de-passe.php
+backend/generer-hash.php
+backend/verification_finale.txt
+postman/globals/workspace.globals.yaml

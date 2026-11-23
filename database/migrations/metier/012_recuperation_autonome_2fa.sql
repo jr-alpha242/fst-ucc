@@ -1,0 +1,8 @@
+USE app_metier;
+
+ALTER TABLE jetons_compte
+  MODIFY COLUMN type_jeton ENUM(
+    'ACTIVATION',
+    'REINITIALISATION_MDP',
+    'RECUPERATION_2FA'
+  ) NOT NULL;
