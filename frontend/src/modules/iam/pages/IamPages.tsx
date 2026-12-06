@@ -2307,7 +2307,7 @@ export function CandidateRegistrationPage() {
       setCodeCooldownSeconds((seconds) => Math.max(0, seconds - 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [codeCooldownSeconds > 0]);
+  }, [codeCooldownSeconds]);
 
   async function requestEmailCode() {
     if (actionInProgress.current) return;

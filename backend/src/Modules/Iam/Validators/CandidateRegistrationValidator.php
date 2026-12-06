@@ -36,6 +36,13 @@ final class CandidateRegistrationValidator
             );
         }
 
+        if (
+            strtolower((string) ($_ENV['APP_ENV'] ?? '')) === 'local'
+            && (str_ends_with($domain, '.test') || str_ends_with($domain, '.invalid') || str_ends_with($domain, '.localhost'))
+        ) {
+            return $email;
+        }
+
         $records = @dns_get_record($domain, DNS_MX);
         if (!is_array($records) || count($records) === 0) {
             throw new InvalidArgumentException(

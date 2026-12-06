@@ -86,10 +86,10 @@ class AccountService
                  FOR UPDATE'
             );
             $recent->execute(['email_hash' => $emailHash]);
-            if ($recent->fetch(PDO::FETCH_ASSOC) !== false) {
-                throw new InvalidArgumentException(
-                    'Un code vient déjà d’être envoyé à cette adresse. Patientez une minute avant de demander un nouveau code.'
-                );
+            $recentChallenge = $recent->fetch(PDO::FETCH_ASSOC);
+            if (is_array($recentChallenge)) {
+                $this->database->commit();
+                return (string) $recentChallenge['challenge_hash'];
             }
 
             $invalidate = $this->database->prepare(
@@ -164,13 +164,16 @@ class AccountService
         $this->database->beginTransaction();
         try {
             $statement = $this->database->prepare(
-                'SELECT code_hash, attempts, consumed_at, verified_at
+                'SELECT challenge_hash, code_hash, attempts, consumed_at, verified_at
                  FROM candidate_registration_challenges
-                 WHERE challenge_hash = :challenge_hash
+                 WHERE challenge_hash IN (:direct_challenge_hash, :hashed_challenge_hash)
                    AND expires_at > CURRENT_TIMESTAMP
                  FOR UPDATE'
             );
-            $statement->execute(['challenge_hash' => $challengeHash]);
+            $statement->execute([
+                'direct_challenge_hash' => $challengeId,
+                'hashed_challenge_hash' => $challengeHash
+            ]);
             $challenge = $statement->fetch(PDO::FETCH_ASSOC);
             if (
                 !is_array($challenge)
@@ -182,6 +185,7 @@ class AccountService
                     'Le code est invalide ou expiré.'
                 );
             }
+            $challengeHash = (string) $challenge['challenge_hash'];
 
             if (!password_verify($code, (string) $challenge['code_hash'])) {
                 $attempts = (int) $challenge['attempts'] + 1;
