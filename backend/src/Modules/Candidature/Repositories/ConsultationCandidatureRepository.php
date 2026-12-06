@@ -29,6 +29,64 @@ final class ConsultationCandidatureRepository
         return $id !== false ? (int) $id : null;
     }
 
+    public function getCandidateDashboard(int $userId): array
+    {
+        $candidateId = $this->findCandidateIdByUser($userId);
+        if ($candidateId === null) {
+            return [
+                'nombre_candidatures' => 0,
+                'brouillons' => 0,
+                'soumis' => 0,
+                'a_regulariser' => 0,
+                'pieces_attente' => 0,
+                'derniers_dossiers' => []
+            ];
+        }
+
+        $summary = $this->connection->prepare(
+            "SELECT
+                COUNT(*) AS nombre_candidatures,
+                SUM(CASE WHEN c.etat_workflow = 'BROUILLON' THEN 1 ELSE 0 END) AS brouillons,
+                SUM(CASE WHEN c.etat_workflow = 'SOUMIS' THEN 1 ELSE 0 END) AS soumis,
+                SUM(CASE WHEN c.etat_workflow = 'A_CORRIGER' THEN 1 ELSE 0 END) AS a_regulariser,
+                (SELECT COUNT(*)
+                 FROM pieces_justificatives p
+                 INNER JOIN dossiers_candidature d ON d.id_dossier = p.id_dossier
+                 INNER JOIN candidatures cp ON cp.id_candidature = d.id_candidature
+                 WHERE cp.id_candidat = :candidate_piece
+                   AND p.statut_validite = 'EN_ATTENTE') AS pieces_attente
+             FROM candidatures c
+             WHERE c.id_candidat = :candidate"
+        );
+        $summary->execute([
+            'candidate' => $candidateId,
+            'candidate_piece' => $candidateId
+        ]);
+        $row = $summary->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $latest = $this->connection->prepare(
+            "SELECT c.id_candidature, c.numero_candidature, c.date_creation,
+                    c.etat_workflow, f.libelle AS filiere,
+                    s.libelle AS session
+             FROM candidatures c
+             INNER JOIN filieres f ON f.id_filiere = c.id_filiere
+             INNER JOIN sessions_admission s ON s.id_session = c.id_session
+             WHERE c.id_candidat = :candidate
+             ORDER BY c.date_creation DESC, c.id_candidature DESC
+             LIMIT 5"
+        );
+        $latest->execute(['candidate' => $candidateId]);
+
+        return [
+            'nombre_candidatures' => (int) ($row['nombre_candidatures'] ?? 0),
+            'brouillons' => (int) ($row['brouillons'] ?? 0),
+            'soumis' => (int) ($row['soumis'] ?? 0),
+            'a_regulariser' => (int) ($row['a_regulariser'] ?? 0),
+            'pieces_attente' => (int) ($row['pieces_attente'] ?? 0),
+            'derniers_dossiers' => $latest->fetchAll(PDO::FETCH_ASSOC)
+        ];
+    }
+
     public function findAllByCandidate(int $candidateId): array
     {
         $sql = "

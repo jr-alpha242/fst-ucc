@@ -1,10 +1,30 @@
+import { notifications } from "../../../shared/toast";
+import { AsyncTtlCache } from "./asyncTtlCache";
+
 const API_BASE = "/api";
+const API_REQUEST_TIMEOUT_MS = 20_000;
+const CURRENT_USER_CACHE_TTL_MS = 5_000;
+let cachedCsrfToken: string | null = null;
+let csrfTokenRequest: Promise<string> | null = null;
+const currentUserCache = new AsyncTtlCache<ApiResponse<{ user: AuthUser }>>(
+  CURRENT_USER_CACHE_TTL_MS
+);
 
 export interface ApiResponse<T = Record<string, unknown>> {
   success: boolean;
   message: string;
   data?: T;
   errors?: Record<string, string[]>;
+}
+
+class ApiResponseError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiResponseError";
+    this.status = status;
+  }
 }
 
 export interface AuthUser {
@@ -35,14 +55,57 @@ export interface SetupConfirmation {
   recovery_codes: string[];
 }
 
+async function fetchApi(
+  input: string,
+  init: RequestInit
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(),
+    API_REQUEST_TIMEOUT_MS
+  );
+
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (cause) {
+    if (controller.signal.aborted) {
+      throw new Error(
+        "Le serveur met trop de temps à répondre. Réessayez.",
+        { cause }
+      );
+    }
+    throw new Error(
+      "Impossible de contacter le serveur. Vérifiez votre connexion et réessayez.",
+      { cause }
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function invalidateCurrentUser(): void {
+  currentUserCache.invalidate();
+}
+
 async function readResponse<T>(
   response: Response
 ): Promise<ApiResponse<T>> {
-  const result = await response.json() as ApiResponse<T>;
+  let result: ApiResponse<T>;
+  try {
+    result = await response.json() as ApiResponse<T>;
+  } catch {
+    throw new ApiResponseError(
+      response.ok
+        ? "Le serveur a renvoyé une réponse invalide."
+        : `La requête a échoué (HTTP ${response.status}).`,
+      response.status
+    );
+  }
 
   if (!response.ok || !result.success) {
-    throw new Error(
-      result.message || "Une erreur est survenue."
+    throw new ApiResponseError(
+      result.message || `La requête a échoué (HTTP ${response.status}).`,
+      response.status
     );
   }
 
@@ -50,42 +113,71 @@ async function readResponse<T>(
 }
 
 export async function getCsrfToken(): Promise<string> {
-  const response = await fetch(`${API_BASE}/auth/csrf`, {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      Accept: "application/json",
-    },
-  });
+  if (cachedCsrfToken) return cachedCsrfToken;
+  if (!csrfTokenRequest) {
+    csrfTokenRequest = (async () => {
+      const response = await fetchApi(`${API_BASE}/auth/csrf`, {
+        method: "GET",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+        },
+      });
 
-  const result = await readResponse<{
-    csrf_token: string;
-  }>(response);
+      const result = await readResponse<{
+        csrf_token: string;
+      }>(response);
+      if (!result.data?.csrf_token) {
+        throw new Error("Impossible de récupérer le jeton de sécurité.");
+      }
 
-  if (!result.data?.csrf_token) {
-    throw new Error("Impossible de récupérer le jeton de sécurité.");
+      cachedCsrfToken = result.data.csrf_token;
+      return cachedCsrfToken;
+    })();
   }
 
-  return result.data.csrf_token;
+  try {
+    return await csrfTokenRequest;
+  } finally {
+    csrfTokenRequest = null;
+  }
 }
 
 export async function postAuth<T>(
   endpoint: string,
   csrfToken: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  options: { notify?: boolean } = {}
 ): Promise<ApiResponse<T>> {
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "X-CSRF-Token": csrfToken,
-    },
-    body: JSON.stringify(body),
-  });
+  const notify = options.notify !== false;
+  invalidateCurrentUser();
+  try {
+    const response = await fetchApi(`${API_BASE}${endpoint}`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrfToken,
+      },
+      body: JSON.stringify(body),
+    });
 
-  return readResponse<T>(response);
+    const result = await readResponse<T>(response);
+    if (notify) notifications.success(result.message);
+    return result;
+  } catch (cause) {
+    if (cause instanceof ApiResponseError && cause.status === 403) {
+      cachedCsrfToken = null;
+      csrfTokenRequest = null;
+    }
+    if (notify) {
+      notifications.error(
+        cause instanceof Error ? cause.message : "Une erreur est survenue."
+      );
+    }
+    throw cause;
+  }
 }
 
 export async function getAuth<T>(
@@ -101,7 +193,7 @@ export async function getAuth<T>(
   });
 
   const suffix = params.toString();
-  const response = await fetch(
+  const response = await fetchApi(
     `${API_BASE}${endpoint}${suffix ? `?${suffix}` : ""}`,
     {
       method: "GET",
@@ -113,4 +205,11 @@ export async function getAuth<T>(
   );
 
   return readResponse<T>(response);
+}
+
+export function getCurrentUser(): Promise<ApiResponse<{ user: AuthUser }>> {
+  return currentUserCache.get(
+    () => getAuth<{ user: AuthUser }>("/auth/me"),
+    (response) => response.data?.user !== undefined
+  );
 }

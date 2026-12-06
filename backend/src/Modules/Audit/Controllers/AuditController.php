@@ -29,6 +29,27 @@ final class AuditController extends Controller
         $this->consult(true);
     }
 
+    public function export(): void
+    {
+        $query=$this->request?->getQueryParams();
+        $rows=$this->auditService->search(
+            isset($query['search'])&&is_string($query['search'])?$query['search']:null,
+            isset($query['action'])&&is_string($query['action'])?$query['action']:null,
+            isset($query['objet'])&&is_string($query['objet'])?$query['objet']:null,
+            isset($query['from'])&&is_string($query['from'])?$query['from']:null,
+            isset($query['to'])&&is_string($query['to'])?$query['to']:null,
+            5000,
+            0,
+            isset($query['user'])&&is_string($query['user'])?$query['user']:null,
+            false,
+            isset($query['role'])&&is_string($query['role'])?$query['role']:null,
+            isset($query['module'])&&is_string($query['module'])?$query['module']:null
+        );
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="journal-audit.json"');
+        echo json_encode(['nombre'=>count($rows),'evenements'=>$rows],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT);
+    }
+
     private function consult(bool $includeDetails): void
     {
         $query = $this->request->getQueryParams();

@@ -70,6 +70,22 @@ $tests = [
         }
         return false;
     },
+    'Date antérieure au 1er janvier 1950 refusée' => static function () use ($valid): bool {
+        $data = $valid;
+        $data['date_naissance'] = '1949-12-31';
+        try {
+            CandidateRegistrationValidator::validate($data);
+        } catch (InvalidArgumentException) {
+            return true;
+        }
+        return false;
+    },
+    'Date minimale du 1er janvier 1950 acceptée' => static function () use ($valid): bool {
+        $data = $valid;
+        $data['date_naissance'] = '1950-01-01';
+        return CandidateRegistrationValidator::validate($data)['date_naissance']
+            === '1950-01-01';
+    },
     'Série équivalente requiert un intitulé' => static function () use ($valid): bool {
         $data = $valid;
         $data['serie_bac'] = 'EQUIVALENTE';

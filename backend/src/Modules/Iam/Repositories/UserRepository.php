@@ -69,7 +69,8 @@ class UserRepository extends BaseRepository
         string $identifier,
         string $passwordHash,
         string $email,
-        array $profile
+        array $profile,
+        ?int $existingCandidateId = null
     ): int {
         $this->validatePasswordHash($passwordHash);
         $identifier = trim($identifier);
@@ -124,6 +125,28 @@ class UserRepository extends BaseRepository
             'user_id' => $userId,
             'role_code' => Role::CANDIDAT
         ]);
+
+        if ($existingCandidateId !== null) {
+            $statement = $this->database->prepare(
+                'UPDATE candidats
+                 SET id_utilisateur = :user_id
+                 WHERE id_candidat = :candidate_id
+                   AND id_utilisateur IS NULL
+                   AND LOWER(email) = :email'
+            );
+            $statement->execute([
+                'user_id' => $userId,
+                'candidate_id' => $existingCandidateId,
+                'email' => $email
+            ]);
+            if ($statement->rowCount() !== 1) {
+                throw new LogicException(
+                    'Le profil candidat n’a pas pu être rattaché au compte.'
+                );
+            }
+
+            return $userId;
+        }
 
         $candidateIdentifier = 'CAND-' . strtoupper(bin2hex(random_bytes(6)));
         $statement = $this->database->prepare("

@@ -74,6 +74,11 @@ final class PieceJustificativeRepository
               AND type = :type
               AND statut_validite = 'NON_CONFORME'
               AND id_piece_remplacee IS NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM pieces_justificatives remplacement
+                  WHERE remplacement.id_piece_remplacee = pieces_justificatives.id_piece
+              )
             ORDER BY id_piece ASC
             LIMIT 1
             FOR UPDATE

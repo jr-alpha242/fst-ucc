@@ -8,6 +8,7 @@ use FstUcc\Backend\Core\Controller;
 use FstUcc\Backend\Core\Response;
 use FstUcc\Backend\Core\Security\RateLimitService;
 use FstUcc\Backend\Modules\Iam\Services\AccountService;
+use FstUcc\Backend\Modules\Iam\Validators\CandidateRegistrationValidator;
 use InvalidArgumentException;
 use Throwable;
 
@@ -48,10 +49,70 @@ class AccountController extends Controller
         } catch (InvalidArgumentException $exception) {
             Response::error($exception->getMessage(), 422);
         } catch (Throwable $exception) {
-            error_log((string) $exception);
+            $this->logFailure('candidate registration', $exception);
             Response::error(
                 "Impossible de créer le compte candidat.",
                 409
+            );
+        }
+    }
+
+    public function requestCandidateRegistrationCode(): void
+    {
+        $this->limitRequest('ACTIVATION_COMPTE');
+        $email = $this->request->input('email');
+        if (!is_string($email)) {
+            Response::error('Adresse e-mail invalide.', 422);
+        }
+
+        try {
+            $email = CandidateRegistrationValidator::validateEmailAddress($email);
+            $challengeId = $this->accountService
+                ->requestCandidateRegistrationCode($email);
+            Response::success(
+                'Si l’adresse est valide, un code de vérification a été envoyé.',
+                ['challenge_id' => $challengeId]
+            );
+        } catch (InvalidArgumentException $exception) {
+            $message = $exception->getMessage();
+            $status = str_contains(strtolower($message), 'code vient')
+                ? 429
+                : 422;
+            Response::error($message, $status);
+        } catch (Throwable $exception) {
+            $this->logFailure('candidate email-code request', $exception);
+            Response::error(
+                'Impossible d’envoyer le code de vérification. Réessayez plus tard.',
+                503
+            );
+        }
+    }
+
+    public function verifyCandidateRegistrationCode(): void
+    {
+        $this->limitRequest('ACTIVATION_COMPTE');
+        $challengeId = $this->request->input('challenge_id');
+        $code = $this->request->input('code');
+        if (!is_string($challengeId) || !is_string($code)) {
+            Response::error('Le code de vérification est invalide.', 422);
+        }
+
+        try {
+            $this->accountService->verifyCandidateRegistrationCode(
+                $challengeId,
+                $code
+            );
+            Response::success(
+                'Votre adresse e-mail est vérifiée.',
+                ['verified' => true]
+            );
+        } catch (InvalidArgumentException $exception) {
+            Response::error($exception->getMessage(), 422);
+        } catch (Throwable $exception) {
+            $this->logFailure('candidate email-code verification', $exception);
+            Response::error(
+                'Impossible de vérifier le code pour le moment.',
+                503
             );
         }
     }
@@ -250,5 +311,12 @@ class AccountController extends Controller
         // Pour ces routes, chaque demande compte dans le quota, même si l'adresse
         // ne correspond à aucun compte : cela limite aussi l'énumération.
         $this->rateLimit->recordFailure($action, 'ADRESSE_IP', $ip, 10, 900, 900);
+    }
+
+    private function logFailure(string $operation, Throwable $exception): void
+    {
+        error_log(
+            'IAM ' . $operation . ' failed (' . get_class($exception) . ').'
+        );
     }
 }

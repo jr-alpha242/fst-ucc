@@ -19,6 +19,11 @@ final class CandidatureService
     ) {
     }
 
+    public function getReferenceData(): array
+    {
+        return $this->repository->getReferenceData();
+    }
+
     /**
      * UC2.1 - Créer une candidature.
      */
@@ -62,6 +67,28 @@ final class CandidatureService
       if (!preg_match('/^\d{4}-\d{4}$/', $academicYear)) {
     throw new RuntimeException(
         'L’année académique de la session est invalide.'
+    );
+      }
+
+      $window = $this->repository->getSessionDepotWindow($sessionId);
+      if (
+    $window === null
+    || $window['date_debut_depot'] > date('Y-m-d')
+    || $window['date_limite_depot'] < date('Y-m-d')
+      ) {
+    throw new RuntimeException(
+        'Cette session d’admission n’est pas ouverte aux dépôts.'
+    );
+      }
+
+      $window = $this->repository->getSessionDepotWindow($sessionId);
+      if (
+    $window === null
+    || $window['date_debut_depot'] > date('Y-m-d')
+    || $window['date_limite_depot'] < date('Y-m-d')
+      ) {
+    throw new RuntimeException(
+        'Cette session d’admission n’est pas ouverte aux dépôts.'
     );
 }
 
@@ -155,6 +182,19 @@ final class CandidatureService
                 );
             }
 
+            $window = $this->repository->getSessionDepotWindow(
+                (int) $candidature['id_session']
+            );
+            if (
+                $window === null
+                || $window['date_debut_depot'] > date('Y-m-d')
+                || $window['date_limite_depot'] < date('Y-m-d')
+            ) {
+                throw new RuntimeException(
+                    'La période de dépôt de cette session est actuellement fermée.'
+                );
+            }
+
             /*
              * 3. Vérifier le centre de collecte sélectionné.
              */
@@ -186,25 +226,11 @@ final class CandidatureService
             }
 
             /*
-             * 6. Vérifier les pièces justificatives obligatoires.
+             * UC2.2 — UC2.5:
+             * La soumission transmet techniquement le dossier au circuit de
+             * traitement. Le contrôle métier de conformité des pièces appartient
+             * exclusivement à P3 et ne doit pas être exécuté à cette étape.
              */
-            $missingPieces = $this->repository
-                ->findMissingRequiredPieces($dossierId);
-
-            if (!empty($missingPieces)) {
-                $messages = [];
-
-                foreach ($missingPieces as $piece) {
-                    $messages[] = $piece['libelle'];
-                }
-
-                throw new RuntimeException(
-                    'Impossible de soumettre votre candidature. '
-                    . 'Les pièces justificatives suivantes sont manquantes : '
-                    . implode('; ', $messages)
-                    . '.'
-                );
-            }
 
             /*
              * 7. Enregistrer le dépôt en ligne et le centre choisi.

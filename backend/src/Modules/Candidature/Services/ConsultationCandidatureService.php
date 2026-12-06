@@ -26,6 +26,11 @@ final class ConsultationCandidatureService
         return $this->repository->findAllByCandidate($candidateId);
     }
 
+    public function getMyDashboard(int $userId): array
+    {
+        return $this->repository->getCandidateDashboard($userId);
+    }
+
     public function getMyCandidatureDetail(
         int $userId,
         int $candidatureId

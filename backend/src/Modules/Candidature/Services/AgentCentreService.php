@@ -67,6 +67,17 @@ final class AgentCentreService
             );
         }
 
+        $window = $this->repository->getSessionDepotWindow($sessionId);
+        if (
+            $window === null
+            || $window['date_debut_depot'] > date('Y-m-d')
+            || $window['date_limite_depot'] < date('Y-m-d')
+        ) {
+            throw new DomainException(
+                'Cette session d’admission n’est pas ouverte aux dépôts.'
+            );
+        }
+
         $this->database->beginTransaction();
 
         try {
@@ -147,12 +158,43 @@ final class AgentCentreService
         }
     }
 
+    public function getDashboard(int $centerId): array
+    {
+        return $this->repository->getDashboard($centerId);
+    }
+
+    public function listCenterCandidatures(int $centerId): array
+    {
+        return $this->repository->listByCenter($centerId);
+    }
+
+    public function getCenterCandidature(
+        int $centerId,
+        int $candidatureId
+    ): ?array {
+        return $this->repository->showByCenter(
+            $centerId,
+            $candidatureId
+        );
+    }
+
+    public function searchCenterCandidates(
+        int $centerId,
+        string $search
+    ): array {
+        return $this->repository->searchCandidates(
+            $centerId,
+            $search
+        );
+    }
+
     private function validateCandidateData(array $data): array
     {
         $requiredFields = [
             'nom',
             'prenom',
             'email',
+            'sexe',
             'date_naissance',
             'lieu_naissance',
             'serie_bac',
@@ -193,6 +235,21 @@ final class AgentCentreService
             );
         }
 
+        $today = new DateTimeImmutable('today');
+        $ageThreshold = $today->modify('-16 years');
+        if ($date > $ageThreshold) {
+            throw new DomainException(
+                'Le candidat doit avoir au moins 16 ans.'
+            );
+        }
+
+        $sexe = strtoupper(trim((string) ($data['sexe'] ?? '')));
+        if (!in_array($sexe, ['FEMININ', 'MASCULIN'], true)) {
+            throw new DomainException(
+                'Le sexe sélectionné est invalide.'
+            );
+        }
+
         $status = $data['statut_scolaire'];
 
         if (!in_array(
@@ -203,6 +260,27 @@ final class AgentCentreService
             throw new DomainException(
                 'Le statut scolaire sélectionné est invalide.'
             );
+        }
+
+        $serieBac = strtoupper(trim((string) $data['serie_bac']));
+        $equivalentSeries = isset($data['serie_bac_equivalente'])
+            && is_string($data['serie_bac_equivalente'])
+            ? trim($data['serie_bac_equivalente'])
+            : '';
+
+        if (!in_array($serieBac, ['C', 'D', 'E', 'F', 'S', 'H', 'EQUIVALENTE'], true)) {
+            throw new DomainException(
+                'La série du Baccalauréat est non éligible.'
+            );
+        }
+        if ($serieBac === 'EQUIVALENTE') {
+            if (!preg_match('/^[\p{L}\p{N} .()\/-]{2,50}$/u', $equivalentSeries)) {
+                throw new DomainException(
+                    'Précisez l’intitulé de votre série équivalente.'
+                );
+            }
+        } else {
+            $equivalentSeries = '';
         }
 
         $fields = [
@@ -242,7 +320,9 @@ final class AgentCentreService
             'telephone' => $telephone,
             'date_naissance' => $data['date_naissance'],
             'lieu_naissance' => trim($data['lieu_naissance']),
+            'sexe' => $sexe,
             'serie_bac' => trim($data['serie_bac']),
+            'serie_bac_equivalente' => $equivalentSeries,
             'statut_scolaire' => $status
         ];
     }

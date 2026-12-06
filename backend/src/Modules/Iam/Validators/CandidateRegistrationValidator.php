@@ -11,19 +11,40 @@ use InvalidArgumentException;
 final class CandidateRegistrationValidator
 {
     public const BAC_SERIES = [
-        'A',
         'C',
         'D',
         'E',
-        'F1',
-        'F2',
-        'F3',
-        'F4',
-        'F7',
-        'G1',
-        'G2',
-        'G3'
+        'F',
+        'S',
+        'H'
     ];
+
+    public static function validateEmailAddress(string $emailAddress): string
+    {
+        $email = strtolower(trim($emailAddress));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException(
+                'Adresse e-mail invalide.'
+            );
+        }
+
+        $parts = explode('@', $email, 2);
+        $domain = strtolower(trim($parts[1] ?? ''));
+        if ($domain === '' || !preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z]{2,63}$/i', $domain)) {
+            throw new InvalidArgumentException(
+                'Le domaine de l’adresse e-mail est invalide.'
+            );
+        }
+
+        $records = @dns_get_record($domain, DNS_MX);
+        if (!is_array($records) || count($records) === 0) {
+            throw new InvalidArgumentException(
+                'Le domaine de messagerie est introuvable ou ne possède aucun serveur MX valide.'
+            );
+        }
+
+        return $email;
+    }
 
     public static function validate(array $data): array
     {
@@ -168,7 +189,11 @@ final class CandidateRegistrationValidator
             'today',
             new DateTimeZone('Africa/Brazzaville')
         );
-        $minimumBirthDate = $today->modify('-16 years');
+        $earliestBirthDate = new DateTimeImmutable(
+            '1950-01-01',
+            new DateTimeZone('Africa/Brazzaville')
+        );
+        $minimumAgeThreshold = $today->modify('-16 years');
 
         if ($date > $today) {
             throw new InvalidArgumentException(
@@ -176,7 +201,13 @@ final class CandidateRegistrationValidator
             );
         }
 
-        if ($date > $minimumBirthDate) {
+        if ($date < $earliestBirthDate) {
+            throw new InvalidArgumentException(
+                'La date de naissance doit être postérieure ou égale au 1er janvier 1950.'
+            );
+        }
+
+        if ($date > $minimumAgeThreshold) {
             throw new InvalidArgumentException(
                 'Vous devez avoir au moins 16 ans pour créer un compte.'
             );

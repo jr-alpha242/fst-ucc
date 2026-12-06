@@ -25,6 +25,7 @@ import {
   ShieldAlert,
   ChevronLeft,
 } from "lucide-react";
+import { notifications } from "../../../shared/toast";
 
 function getPasswordStrength(password: string): {
   score: number;
@@ -38,7 +39,7 @@ function getPasswordStrength(password: string): {
   };
 } {
   const criteria = {
-    length: password.length >= 12,
+    length: password.length >= 12 && new TextEncoder().encode(password).length <= 72,
     uppercase: /[A-Z]/.test(password),
     lowercase: /[a-z]/.test(password),
     number: /[0-9]/.test(password),
@@ -79,7 +80,7 @@ function PasswordStrength({ password }: { password: string }) {
         ))}
       </div>
       <div className="password-criteria">
-        <span className={strength.criteria.length ? "valid" : ""}>12 caractères</span>
+        <span className={strength.criteria.length ? "valid" : ""}>12 à 72 octets</span>
         <span className={strength.criteria.uppercase ? "valid" : ""}>Majuscule</span>
         <span className={strength.criteria.lowercase ? "valid" : ""}>Minuscule</span>
         <span className={strength.criteria.number ? "valid" : ""}>Chiffre</span>
@@ -90,27 +91,26 @@ function PasswordStrength({ password }: { password: string }) {
 }
 
 const BAC_SERIES = [
-  ["A", "A"],
   ["C", "C"],
   ["D", "D"],
   ["E", "E"],
-  ["F1", "F1"],
-  ["F2", "F2"],
-  ["F3", "F3"],
-  ["F4", "F4"],
-  ["F7", "F7"],
-  ["G1", "G1"],
-  ["G2", "G2"],
-  ["G3", "G3"],
+  ["F", "F"],
+  ["S", "S"],
+  ["H", "H"],
   ["EQUIVALENTE", "Autre série équivalente"],
 ];
 
 const ACCOUNT_PAGE_SIZE = 25;
 
 function localToday(): string {
-  const date = new Date();
-  const offset = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Brazzaville",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
 function roleLabel(code: string): string {
@@ -129,12 +129,14 @@ import { useNavigate, useParams } from "react-router-dom";
 import {
   getCsrfToken,
   getAuth,
+  getCurrentUser,
   postAuth,
   type AuthUser,
   type LoginResult,
   type SetupConfirmation,
   type TwoFactorSetup,
 } from "../services/authService";
+import { validateCandidateBirthDate } from "../utils/candidateBirthDate";
 
 type DashboardActivity = {
   id_audit: number;
@@ -1356,6 +1358,7 @@ export function AuditPage({ sensitive }: { sensitive: boolean }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedEntry, setSelectedEntry] = useState<AuditEntry | null>(null);
+  const [canExport, setCanExport] = useState(false);
   const pageSize = 25;
 
   const loadAudit = useCallback(async () => {
@@ -1403,6 +1406,40 @@ export function AuditPage({ sensitive }: { sensitive: boolean }) {
     return () => window.clearTimeout(timeout);
   }, [loadAudit]);
 
+  useEffect(() => {
+    let active = true;
+    getCurrentUser()
+      .then(({ data }) => {
+        if (active) {
+          setCanExport(data?.user?.permissions?.includes("p10.audit.export") === true);
+        }
+      })
+      .catch(() => {
+        if (active) setCanExport(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function exportAudit() {
+    const params = new URLSearchParams();
+    const filters: Record<string, string> = {
+      search,
+      user: userFilter,
+      action: actionFilter,
+      objet: "",
+      role: roleFilter,
+      module: moduleFilter,
+      from,
+      to,
+    };
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value) params.set(key, value);
+    });
+    window.location.assign(`/api/p10/audit/export?${params.toString()}`);
+  }
+
   return (
     <div className="module-page">
       <div className="page-intro">
@@ -1410,6 +1447,11 @@ export function AuditPage({ sensitive }: { sensitive: boolean }) {
           <h2>{sensitive ? "Accès aux données sensibles" : "Journal d’audit"}</h2>
           <p>{sensitive ? "Consultation détaillée des événements de sécurité autorisés." : "Historique des opérations sans exposer les détails sensibles."}</p>
         </div>
+        {canExport && (
+          <button type="button" className="primary-button" onClick={exportAudit}>
+            Exporter l’extrait JSON
+          </button>
+        )}
       </div>
 
       <div className="info-banner">
@@ -1584,13 +1626,12 @@ export function AccountActivationPage() {
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  const actionInProgress = useRef(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    setSuccess("");
 
     if (!token) {
       setError("Ce lien d’activation est incomplet ou invalide.");
@@ -1614,6 +1655,8 @@ export function AccountActivationPage() {
       return;
     }
 
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
     setLoading(true);
     try {
       const csrfToken = await getCsrfToken();
@@ -1621,12 +1664,9 @@ export function AccountActivationPage() {
         token,
         password,
         password_confirmation: confirmation,
-      });
-      setSuccess("Votre compte est activé.");
-      window.setTimeout(
-        () => navigate("/connexion", { replace: true }),
-        1100
-      );
+      }, { notify: false });
+      notifications.success("Votre compte est activé.");
+      navigate("/connexion", { replace: true });
     } catch (err) {
       setError(
         err instanceof Error
@@ -1634,6 +1674,7 @@ export function AccountActivationPage() {
           : "Impossible d’activer le compte."
       );
     } finally {
+      actionInProgress.current = false;
       setLoading(false);
     }
   }
@@ -1666,6 +1707,7 @@ export function AccountActivationPage() {
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
+              disabled={loading}
               minLength={12}
               required
             />
@@ -1678,6 +1720,7 @@ export function AccountActivationPage() {
               autoComplete="new-password"
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
+              disabled={loading}
               minLength={12}
               required
             />
@@ -1689,8 +1732,6 @@ export function AccountActivationPage() {
           </div>
 
           {error && <p className="warning-banner">{error}</p>}
-          {success && <p className="success-banner">{success}</p>}
-
           <div className="registration-actions">
             <button type="submit" className="primary-button" disabled={loading}>
               {loading ? "Activation..." : "Activer mon compte"}
@@ -1708,22 +1749,26 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  const actionInProgress = useRef(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
     setLoading(true);
     setError("");
     setSuccess("");
 
     try {
       const csrfToken = await getCsrfToken();
-      await postAuth("/account/password/forgot", csrfToken, { email });
+      await postAuth("/account/password/forgot", csrfToken, { email }, { notify: false });
       setSuccess(
         "Si un compte actif correspond à cette adresse, un lien de réinitialisation a été envoyé."
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Impossible d’envoyer la demande.");
     } finally {
+      actionInProgress.current = false;
       setLoading(false);
     }
   }
@@ -1746,7 +1791,7 @@ export function ForgotPasswordPage() {
         <form className="activation-form" onSubmit={submit}>
           <label>
             Adresse e-mail
-            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={loading} required />
           </label>
           {error && <p className="warning-banner">{error}</p>}
           {success && <p className="success-banner">{success}</p>}
@@ -1766,13 +1811,12 @@ export function ResetPasswordPage() {
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  const actionInProgress = useRef(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    setSuccess("");
 
     if (!token) {
       setError("Ce lien de réinitialisation est incomplet ou invalide.");
@@ -1794,6 +1838,8 @@ export function ResetPasswordPage() {
       return;
     }
 
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
     setLoading(true);
     try {
       const csrfToken = await getCsrfToken();
@@ -1801,12 +1847,13 @@ export function ResetPasswordPage() {
         token,
         password,
         password_confirmation: confirmation,
-      });
-      setSuccess("Votre mot de passe a été réinitialisé.");
-      window.setTimeout(() => navigate("/connexion", { replace: true }), 1100);
+      }, { notify: false });
+      notifications.success("Votre mot de passe a été réinitialisé.");
+      navigate("/connexion", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Impossible de réinitialiser le mot de passe.");
     } finally {
+      actionInProgress.current = false;
       setLoading(false);
     }
   }
@@ -1826,11 +1873,10 @@ export function ResetPasswordPage() {
           <h1>Choisissez votre nouveau mot de passe</h1>
         </div>
         <form className="activation-form" onSubmit={submit}>
-          <label>Nouveau mot de passe<input type="password" minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+          <label>Nouveau mot de passe<input type="password" minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} disabled={loading} required /></label>
           <PasswordStrength password={password} />
-          <label>Confirmation<input type="password" minLength={12} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></label>
+          <label>Confirmation<input type="password" minLength={12} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={loading} required /></label>
           {error && <p className="warning-banner">{error}</p>}
-          {success && <p className="success-banner">{success}</p>}
           <div className="registration-actions">
             <button type="submit" className="primary-button" disabled={loading}>{loading ? "Validation..." : "Réinitialiser"}</button>
           </div>
@@ -1850,6 +1896,7 @@ export function TwoFactorRecoveryPage() {
     token ? "" : "Ce lien de récupération est incomplet ou invalide."
   );
   const [identity, setIdentity] = useState("");
+  const actionInProgress = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -1863,7 +1910,8 @@ export function TwoFactorRecoveryPage() {
         const response = await postAuth<{ identifiant: string }>(
           "/account/2fa/recovery/validate",
           csrfToken,
-          { token }
+          { token },
+          { notify: false }
         );
         if (active) {
           setIdentity(response.data?.identifiant ?? "");
@@ -1886,17 +1934,26 @@ export function TwoFactorRecoveryPage() {
   }, [token]);
 
   async function confirmRecovery() {
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
     setStatus("loading");
     setError("");
     try {
       const csrfToken = await getCsrfToken();
-      await postAuth("/account/2fa/recovery/confirm", csrfToken, { token });
+      await postAuth(
+        "/account/2fa/recovery/confirm",
+        csrfToken,
+        { token },
+        { notify: false }
+      );
       setStatus("confirmed");
     } catch (cause) {
       setStatus("error");
       setError(cause instanceof Error
         ? cause.message
         : "Impossible de confirmer la récupération.");
+    } finally {
+      actionInProgress.current = false;
     }
   }
 
@@ -1967,57 +2024,126 @@ export function LandingPage() {
   const navigate = useNavigate();
 
   return (
-    <main className="public-entry">
-      <header className="public-header">
-        <button
-          type="button"
-          className="public-brand"
-          onClick={() => navigate("/")}
-        >
-          <span className="brand-logo">
-            <GraduationCap size={27} />
-          </span>
+    <main className="public-entry public-home">
+      <header className="public-header public-home-header">
+        <button type="button" className="public-brand" onClick={() => navigate("/")}>
+          <span className="brand-logo"><GraduationCap size={25} /></span>
           <span>
             <strong>FST-UCC</strong>
-            <small>Admissions</small>
+            <small>Université Catholique du Congo</small>
           </span>
         </button>
+        <nav className="home-navigation" aria-label="Navigation principale">
+          <a href="#etapes">Le parcours</a>
+          <a href="#preparer">Préparer son accès</a>
+          <button type="button" className="secondary-button" onClick={() => navigate("/connexion")}>
+            Se connecter
+          </button>
+          <button type="button" className="primary-button" onClick={() => navigate("/inscription")}>
+            Créer un compte
+          </button>
+        </nav>
       </header>
 
-      <section className="public-hero">
-        <div className="public-hero-content">
-          <span className="public-tag">UNIVERSITÉ CATHOLIQUE DU CONGO</span>
-          <h1>Votre parcours d’admission commence ici.</h1>
+      <section className="home-hero">
+        <div className="home-hero-copy">
+          <span className="home-eyebrow">
+            <span className="home-eyebrow-mark" />
+            PORTAIL D’ADMISSION · FACULTÉ DES SCIENCES ET TECHNIQUES
+          </span>
+          <h1>
+            Donnez une direction
+            <span>à votre avenir scientifique.</span>
+          </h1>
           <p>
-            Faculté des Sciences et Techniques — créez votre dossier,
-            suivez son évolution et consultez les informations de votre candidature.
+            Retrouvez les accès officiels de la FST-UCC pour créer votre espace
+            candidat et préparer vos démarches d’admission.
           </p>
-          <div className="public-actions">
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => navigate("/inscription")}
-            >
-              S’inscrire
+          <div className="home-hero-actions">
+            <button type="button" className="primary-button" onClick={() => navigate("/inscription")}>
+              Créer mon compte <ArrowUpRight size={17} />
             </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => navigate("/connexion")}
-            >
-              Se connecter
+            <button type="button" className="home-text-action" onClick={() => navigate("/connexion")}>
+              J’ai déjà un compte <ChevronRight size={16} />
             </button>
+          </div>
+          <div className="home-trust-row">
+            <span><ShieldCheck size={17} /> Accès sécurisé</span>
+            <span><LockKeyhole size={16} /> Vérification de l’adresse e-mail</span>
           </div>
         </div>
 
-        <div className="public-hero-visual">
-          <div className="public-visual-card">
-            <GraduationCap size={82} strokeWidth={1.1} />
-            <strong>FST-UCC</strong>
-            <span>Session d’admission</span>
+        <div className="home-hero-art" aria-hidden="true">
+          <div className="home-art-glow" />
+          <div className="home-art-orbit home-art-orbit-outer" />
+          <div className="home-art-orbit home-art-orbit-inner" />
+          <div className="home-art-seal">
+            <GraduationCap size={55} strokeWidth={1.2} />
+            <span>UCC</span>
+          </div>
+          <div className="home-art-monogram">FST</div>
+          <div className="home-art-caption">
+            <span>UNIVERSITÉ CATHOLIQUE DU CONGO</span>
+            <strong>Sciences & Techniques</strong>
+          </div>
+          <div className="home-art-card home-art-card-top">
+            <span className="home-art-card-icon"><FileSearch size={17} /></span>
+            <span><small>VOTRE ESPACE</small><strong>Candidat</strong></span>
+          </div>
+          <div className="home-art-card home-art-card-bottom">
+            <span className="home-art-card-icon"><CheckCircle2 size={17} /></span>
+            <span><small>PREMIÈRE ÉTAPE</small><strong>Créer un compte</strong></span>
           </div>
         </div>
       </section>
+
+      <section className="home-steps-section" id="etapes">
+        <div className="home-section-heading">
+          <span className="home-section-kicker">COMMENCER SIMPLEMENT</span>
+          <h2>Un accès clair, étape par étape.</h2>
+          <p>Préparez vos informations avant de créer votre espace candidat.</p>
+        </div>
+        <div className="home-steps-grid">
+          <article className="home-step-card">
+            <span className="home-step-number">01</span>
+            <div className="home-step-icon"><Users size={20} /></div>
+            <h3>Renseignez votre compte</h3>
+            <p>Choisissez un identifiant et une adresse e-mail à laquelle vous avez accès.</p>
+          </article>
+          <article className="home-step-card">
+            <span className="home-step-number">02</span>
+            <div className="home-step-icon"><ShieldCheck size={20} /></div>
+            <h3>Vérifiez votre adresse</h3>
+            <p>Un code à usage unique confirme que l’adresse e-mail vous appartient.</p>
+          </article>
+          <article className="home-step-card">
+            <span className="home-step-number">03</span>
+            <div className="home-step-icon"><BookOpen size={20} /></div>
+            <h3>Complétez votre profil</h3>
+            <p>Préparez vos informations personnelles et les renseignements liés au Bac.</p>
+          </article>
+        </div>
+      </section>
+
+      <section className="home-preparation" id="preparer">
+        <div>
+          <span className="home-section-kicker">AVANT DE COMMENCER</span>
+          <h2>Gardez votre boîte e-mail à portée de main.</h2>
+          <p>
+            Le code de vérification est nécessaire à la création du compte.
+            Votre mot de passe doit comporter au moins 12 caractères avec une
+            majuscule, une minuscule, un chiffre et un symbole.
+          </p>
+        </div>
+        <button type="button" className="primary-button" onClick={() => navigate("/inscription")}>
+          Accéder à l’inscription <ArrowUpRight size={17} />
+        </button>
+      </section>
+
+      <footer className="home-footer">
+        <span><GraduationCap size={18} /> FST-UCC · Université Catholique du Congo</span>
+        <button type="button" onClick={() => navigate("/connexion")}>Accès à mon compte</button>
+      </footer>
     </main>
   );
 }
@@ -2120,8 +2246,28 @@ export function CandidateRegistrationPage() {
   const [birthPlaceError, setBirthPlaceError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
+  const [registrationStep, setRegistrationStep] = useState(1);
+  const [challengeId, setChallengeId] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [codeCooldownSeconds, setCodeCooldownSeconds] = useState(0);
+  const actionInProgress = useRef(false);
   const showBirthPlaceSuggestions = form.lieu_naissance.trim().length >= 2
     && birthPlaceSearch === form.lieu_naissance.trim();
+
+  useEffect(() => {
+    let active = true;
+    void getCsrfToken().catch((cause) => {
+      if (active) {
+        setError(cause instanceof Error
+          ? cause.message
+          : "Impossible de préparer la session sécurisée.");
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const search = form.lieu_naissance.trim();
@@ -2155,52 +2301,157 @@ export function CandidateRegistrationPage() {
     };
   }, [form.lieu_naissance]);
 
+  useEffect(() => {
+    if (codeCooldownSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setCodeCooldownSeconds((seconds) => Math.max(0, seconds - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [codeCooldownSeconds > 0]);
+
+  async function requestEmailCode() {
+    if (actionInProgress.current) return;
+    if (codeCooldownSeconds > 0) {
+      notifications.info(`Veuillez patienter ${codeCooldownSeconds} seconde(s) avant un nouvel envoi.`);
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.trim())) {
+      notifications.warning("Adresse e-mail invalide.");
+      setError("Saisissez une adresse e-mail au format valide.");
+      return;
+    }
+    actionInProgress.current = true;
+    setError("");
+    setSuccess("");
+    setLoading(true);
+    try {
+      const csrfToken = await getCsrfToken();
+      const response = await postAuth<{ challenge_id: string }>(
+        "/account/register-candidate/email-code",
+        csrfToken,
+        { email: form.email },
+        { notify: false }
+      );
+      if (!response.data?.challenge_id) {
+        throw new Error("La demande de vérification est incomplète.");
+      }
+      setChallengeId(response.data.challenge_id);
+      setEmailVerified(false);
+      setCodeCooldownSeconds(60);
+      setSuccess("Un code de vérification a été envoyé à cette adresse.");
+      notifications.success("Un code de vérification a été envoyé à cette adresse.");
+    } catch (cause) {
+      const message = cause instanceof Error
+        ? cause.message
+        : "Impossible d’envoyer le code de vérification.";
+      setError(message);
+      if (/domaine|mx|messagerie/i.test(message)) {
+        notifications.warning(message);
+      } else {
+        notifications.error(message);
+      }
+    } finally {
+      actionInProgress.current = false;
+      setLoading(false);
+    }
+  }
+
+  async function verifyEmailCode() {
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
+    setError("");
+    setSuccess("");
+    setLoading(true);
+    try {
+      const csrfToken = await getCsrfToken();
+      await postAuth(
+        "/account/register-candidate/email-verify",
+        csrfToken,
+        { challenge_id: challengeId, code: verificationCode },
+        { notify: false }
+      );
+      setEmailVerified(true);
+      setSuccess("Adresse e-mail vérifiée.");
+      notifications.success("Adresse e-mail vérifiée.");
+    } catch (cause) {
+      const message = cause instanceof Error
+        ? cause.message
+        : "Le code de vérification est invalide.";
+      setError(message);
+      notifications.error(message);
+    } finally {
+      actionInProgress.current = false;
+      setLoading(false);
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setSuccess("");
-    if (
-      form.password.length < 12
-      || getPasswordStrength(form.password).score < 4
-    ) {
-      setError(
-        "Votre mot de passe doit contenir au moins 12 caractères et mélanger au moins trois types de caractères."
-      );
+
+    if (registrationStep === 1) {
+      if (!emailVerified || !challengeId) {
+        setError("Vérifiez votre adresse e-mail avant de continuer.");
+        return;
+      }
+      setRegistrationStep(2);
       return;
     }
-    if (form.password !== form.password_confirmation) {
-      setError("Les deux mots de passe ne correspondent pas.");
-      return;
-    }
-    if (form.date_naissance > localToday()) {
-      setError("La date de naissance ne peut pas être dans le futur.");
+    if (registrationStep === 2) {
+      if (getPasswordStrength(form.password).score < 5) {
+        setError("Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule, un chiffre et un symbole.");
+        return;
+      }
+      if (form.password !== form.password_confirmation) {
+        setError("Les deux mots de passe ne correspondent pas.");
+        return;
+      }
+      setRegistrationStep(3);
       return;
     }
 
-    const birthDate = new Date(`${form.date_naissance}T00:00:00`);
-    const threshold = new Date();
-    threshold.setHours(0, 0, 0, 0);
-    threshold.setFullYear(threshold.getFullYear() - 16);
-    if (birthDate > threshold) {
+    const birthDateError = validateCandidateBirthDate(
+      form.date_naissance,
+      localToday()
+    );
+    if (birthDateError === "date-range") {
+      setError("La date de naissance doit être comprise entre le 1er janvier 1950 et aujourd’hui.");
+      return;
+    }
+    if (birthDateError === "minimum-age") {
       setError("Vous devez avoir au moins 16 ans pour créer un compte.");
       return;
     }
-    setLoading(true);
 
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
+    setLoading(true);
     try {
       const csrfToken = await getCsrfToken();
-      await postAuth("/account/register-candidate", csrfToken, form);
-      setSuccess("Votre compte candidat a été créé.");
-      window.setTimeout(() => navigate("/connexion", { replace: true }), 900);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Impossible de créer le compte.");
+      const response = await postAuth(
+        "/account/register-candidate",
+        csrfToken,
+        { ...form, email_verification_token: challengeId },
+        { notify: false }
+      );
+      notifications.success(response.message);
+      navigate("/connexion", { replace: true });
+    } catch (cause) {
+      setError(cause instanceof Error
+        ? cause.message
+        : "Impossible de créer le compte.");
     } finally {
+      actionInProgress.current = false;
       setLoading(false);
     }
   }
 
   return (
-    <main className="public-entry registration-entry registration-fullscreen auth-page">
+    <main className="public-entry registration-entry registration-fullscreen auth-page auth-scene registration-scene">
+      <div className="auth-background auth-background-registration" aria-hidden="true">
+        <UniversityVisual variant="registration" />
+      </div>
       <header className="public-header">
         <button type="button" className="public-brand" onClick={() => navigate("/")}>
           <span className="brand-logo"><GraduationCap size={27} /></span>
@@ -2211,119 +2462,269 @@ export function CandidateRegistrationPage() {
         </button>
       </header>
 
-      <div className="registration-landscape">
+      <div className="auth-layout registration-layout">
       <section className="registration-card auth-card">
         <div className="registration-heading">
           <span className="public-tag">CRÉATION DU COMPTE CANDIDAT</span>
           <h1>Créer votre compte candidat</h1>
-          <p>Renseignez vos informations pour accéder à l’espace candidat.</p>
+          <p>Un compte par candidat, avec vérification de l’adresse e-mail et du profil existant.</p>
         </div>
 
-        <form className="registration-form" onSubmit={handleSubmit}>
-          <h3 className="registration-section-title">01 <span>Informations du compte</span></h3>
-          <label>Identifiant de connexion<input value={form.identifiant_connexion} onChange={(event) => setForm({ ...form, identifiant_connexion: event.target.value })} required /></label>
-          <label>Adresse e-mail<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></label>
-          <h3 className="registration-section-title">02 <span>Sécurité du compte</span></h3>
-          <label>Mot de passe
-            <span className="password-input-wrap">
-              <input type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required />
-              <button type="button" aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setShowPassword((visible) => !visible)}>
-                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-              </button>
-            </span>
-          </label>
-          <div className="registration-password-strength"><PasswordStrength password={form.password} /></div>
-          <label>Confirmation du mot de passe
-            <span className="password-input-wrap">
-              <input type={showConfirmation ? "text" : "password"} autoComplete="new-password" value={form.password_confirmation} onChange={(event) => setForm({ ...form, password_confirmation: event.target.value })} required />
-              <button type="button" aria-label={showConfirmation ? "Masquer la confirmation" : "Afficher la confirmation"} onClick={() => setShowConfirmation((visible) => !visible)}>
-                {showConfirmation ? <EyeOff size={17} /> : <Eye size={17} />}
-              </button>
-            </span>
-          </label>
-          <h3 className="registration-section-title">03 <span>Informations personnelles</span></h3>
-          <label>Nom<input value={form.nom} onChange={(event) => setForm({ ...form, nom: event.target.value })} required /></label>
-          <label>Prénom<input value={form.prenom} onChange={(event) => setForm({ ...form, prenom: event.target.value })} required /></label>
-          <label>Téléphone<input value={form.telephone} onChange={(event) => setForm({ ...form, telephone: event.target.value })} /></label>
-          <label>
-            Sexe
-            <select
-              value={form.sexe}
-              onChange={(event) => setForm({ ...form, sexe: event.target.value })}
-              required
+        <ol className="registration-progress" aria-label="Étapes d’inscription">
+          {["Compte et e-mail", "Sécurité du compte", "Profil candidat"].map((label, index) => (
+            <li
+              key={label}
+              className={registrationStep === index + 1 ? "active" : registrationStep > index + 1 ? "complete" : ""}
             >
-              <option value="">Sélectionnez</option>
-              <option value="FEMININ">Féminin</option>
-              <option value="MASCULIN">Masculin</option>
-            </select>
-          </label>
-          <label>
-            Date de naissance
-            <input
-              type="date"
-              max={localToday()}
-              value={form.date_naissance}
-              onChange={(event) => setForm({ ...form, date_naissance: event.target.value })}
-              required
-            />
-            <small className="field-hint">Âge minimum requis : 16 ans.</small>
-          </label>
-          <label>
-            Lieu de naissance
-            <input
-              list="candidate-birthplaces"
-              value={form.lieu_naissance}
-              onChange={(event) => setForm({ ...form, lieu_naissance: event.target.value })}
-              placeholder="Saisissez au moins 2 caractères"
-              autoComplete="address-level2"
-              required
-            />
-            <datalist id="candidate-birthplaces">
-              {showBirthPlaceSuggestions && birthPlaceSuggestions.map((place) => (
-                <option key={place} value={place} />
-              ))}
-            </datalist>
-            {showBirthPlaceSuggestions && birthPlaceError && <small className="field-error" role="status">{birthPlaceError}</small>}
-          </label>
-          <label>
-            Série du Bac
-            <select
-              value={form.serie_bac}
-              onChange={(event) => setForm({
-                ...form,
-                serie_bac: event.target.value,
-                serie_bac_equivalente: "",
-              })}
-              required
-            >
-              <option value="">Sélectionnez une série</option>
-              {BAC_SERIES.map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </label>
-          {form.serie_bac === "EQUIVALENTE" && (
-            <label>
-              Intitulé de la série équivalente
-              <input
-                value={form.serie_bac_equivalente}
-                onChange={(event) => setForm({
-                  ...form,
-                  serie_bac_equivalente: event.target.value,
-                })}
-                required
-                maxLength={50}
-              />
-            </label>
-          )}
-          <label>Statut scolaire<select value={form.statut_scolaire} onChange={(event) => setForm({ ...form, statut_scolaire: event.target.value })}><option value="TITULAIRE_BAC">Titulaire du Bac</option><option value="ELEVE_TERMINALE">Élève de Terminale</option></select></label>
+              <button
+                type="button"
+                aria-current={registrationStep === index + 1 ? "step" : undefined}
+                aria-label={`Étape 0${index + 1} : ${label}`}
+                disabled={index + 1 >= registrationStep || loading}
+                onClick={() => setRegistrationStep(index + 1)}
+              >
+                <span>{registrationStep > index + 1 ? <CheckCircle2 size={16} /> : `0${index + 1}`}</span>
+                <strong>{label}</strong>
+              </button>
+            </li>
+          ))}
+        </ol>
 
-          {error && <p className="warning-banner">{error}</p>}
-          {success && <p className="success-banner">{success}</p>}
+        <form className="registration-form registration-step-form" onSubmit={handleSubmit}>
+          <h3 className="registration-section-title">
+            0{registrationStep}
+            <span>
+              {registrationStep === 1
+                ? "Informations du compte et vérification"
+                : registrationStep === 2
+                  ? "Sécurité du compte"
+                  : "Informations personnelles"}
+            </span>
+          </h3>
+
+          {registrationStep === 1 && (
+            <>
+              <label>Identifiant de connexion
+                <input
+                  value={form.identifiant_connexion}
+                  onChange={(event) => setForm({ ...form, identifiant_connexion: event.target.value })}
+                  disabled={loading}
+                  autoComplete="username"
+                  required
+                />
+              </label>
+              <label>Adresse e-mail
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={(event) => {
+                    setForm({ ...form, email: event.target.value });
+                    setEmailVerified(false);
+                    setChallengeId("");
+                    setVerificationCode("");
+                    setCodeCooldownSeconds(0);
+                  }}
+                  disabled={loading}
+                  autoComplete="email"
+                  required
+                />
+              </label>
+              <div className="registration-verification">
+                {!emailVerified ? (
+                  <>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => void requestEmailCode()}
+                      disabled={loading || codeCooldownSeconds > 0 || !form.email}
+                    >
+                      {loading
+                        ? "Envoi…"
+                        : codeCooldownSeconds > 0
+                          ? `Patientez ${codeCooldownSeconds}s`
+                          : challengeId
+                            ? "Renvoyer le code"
+                            : "Envoyer un code"}
+                    </button>
+                    {challengeId && (
+                      <div className="registration-code-entry">
+                        <label htmlFor="registration-email-code">Code reçu par e-mail</label>
+                        <input
+                          id="registration-email-code"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          pattern="[0-9]{6}"
+                          value={verificationCode}
+                          disabled={loading}
+                          onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                        />
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => void verifyEmailCode()}
+                          disabled={loading || verificationCode.length !== 6}
+                        >
+                          Vérifier le code
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="registration-email-verified"><CheckCircle2 size={17} /> Adresse e-mail vérifiée</p>
+                )}
+              </div>
+            </>
+          )}
+
+          {registrationStep === 2 && (
+            <>
+              <label>Mot de passe
+                <span className="password-input-wrap">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={form.password}
+                    onChange={(event) => setForm({ ...form, password: event.target.value })}
+                    disabled={loading}
+                    required
+                  />
+                  <button type="button" aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setShowPassword((visible) => !visible)}>
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </span>
+              </label>
+              <div className="registration-password-strength"><PasswordStrength password={form.password} /></div>
+              <p className="registration-security-note">12 caractères minimum, majuscule, minuscule, chiffre et symbole.</p>
+              <label>Confirmation du mot de passe
+                <span className="password-input-wrap">
+                  <input
+                    type={showConfirmation ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={form.password_confirmation}
+                    onChange={(event) => setForm({ ...form, password_confirmation: event.target.value })}
+                    disabled={loading}
+                    required
+                  />
+                  <button type="button" aria-label={showConfirmation ? "Masquer la confirmation" : "Afficher la confirmation"} onClick={() => setShowConfirmation((visible) => !visible)}>
+                    {showConfirmation ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </span>
+              </label>
+            </>
+          )}
+
+          {registrationStep === 3 && (
+            <>
+              <label>Nom
+                <input value={form.nom} onChange={(event) => setForm({ ...form, nom: event.target.value })} disabled={loading} autoComplete="family-name" required />
+              </label>
+              <label>Prénom
+                <input value={form.prenom} onChange={(event) => setForm({ ...form, prenom: event.target.value })} disabled={loading} autoComplete="given-name" required />
+              </label>
+              <label>Téléphone
+                <input value={form.telephone} onChange={(event) => setForm({ ...form, telephone: event.target.value })} disabled={loading} autoComplete="tel" />
+              </label>
+              <label>Sexe
+                <select value={form.sexe} onChange={(event) => setForm({ ...form, sexe: event.target.value })} disabled={loading} required>
+                  <option value="">Sélectionnez</option>
+                  <option value="FEMININ">Féminin</option>
+                  <option value="MASCULIN">Masculin</option>
+                </select>
+              </label>
+              <label>Date de naissance
+                <input
+                  type="date"
+                  min="1950-01-01"
+                  max={localToday()}
+                  value={form.date_naissance}
+                  onChange={(event) => {
+                    setForm({ ...form, date_naissance: event.target.value });
+                    setError("");
+                  }}
+                  disabled={loading}
+                  required
+                />
+                {form.date_naissance && (() => {
+                  const birthDateError = validateCandidateBirthDate(
+                    form.date_naissance,
+                    localToday()
+                  );
+                  if (birthDateError === "date-range") {
+                    return <small className="field-error" role="status">La date doit être comprise entre le 1er janvier 1950 et aujourd’hui.</small>;
+                  }
+                  if (birthDateError === "minimum-age") {
+                    return <small className="field-error" role="status">Vous devez avoir au moins 16 ans pour créer un compte.</small>;
+                  }
+                  return null;
+                })()}
+              </label>
+              <label>Lieu de naissance
+                <input
+                  list="candidate-birthplaces"
+                  value={form.lieu_naissance}
+                  onChange={(event) => setForm({ ...form, lieu_naissance: event.target.value })}
+                  disabled={loading}
+                  placeholder="Saisissez au moins 2 caractères"
+                  autoComplete="address-level2"
+                  required
+                />
+                <datalist id="candidate-birthplaces">
+                  {showBirthPlaceSuggestions && birthPlaceSuggestions.map((place) => (
+                    <option key={place} value={place} />
+                  ))}
+                </datalist>
+                {showBirthPlaceSuggestions && birthPlaceError && <small className="field-error" role="status">{birthPlaceError}</small>}
+              </label>
+              <label>Série du Bac
+                <select
+                  value={form.serie_bac}
+                  onChange={(event) => setForm({
+                    ...form,
+                    serie_bac: event.target.value,
+                    serie_bac_equivalente: "",
+                  })}
+                  disabled={loading}
+                  required
+                >
+                  <option value="">Sélectionnez une série</option>
+                  {BAC_SERIES.map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              {form.serie_bac === "EQUIVALENTE" && (
+                <label>Intitulé de la série équivalente
+                  <input
+                    value={form.serie_bac_equivalente}
+                    onChange={(event) => setForm({ ...form, serie_bac_equivalente: event.target.value })}
+                    disabled={loading}
+                    maxLength={50}
+                    required
+                  />
+                </label>
+              )}
+              <label>Statut scolaire
+                <select value={form.statut_scolaire} onChange={(event) => setForm({ ...form, statut_scolaire: event.target.value })} disabled={loading}>
+                  <option value="TITULAIRE_BAC">Titulaire du Bac</option>
+                  <option value="ELEVE_TERMINALE">Élève de Terminale</option>
+                </select>
+              </label>
+            </>
+          )}
+
+          {error && <p className="warning-banner" role="alert">{error}</p>}
+          {success && <p className="success-banner" role="status">{success}</p>}
 
           <div className="registration-actions">
-            <button type="button" className="secondary-button" onClick={() => navigate("/")}>Retour à l’accueil</button>
-            <button type="submit" className="primary-button" disabled={loading}>{loading ? "Création en cours…" : "Créer mon compte"}</button>
+            {registrationStep === 1 ? (
+              <button type="button" className="secondary-button" onClick={() => navigate("/")}>Retour à l’accueil</button>
+            ) : (
+              <button type="button" className="secondary-button" onClick={() => setRegistrationStep((step) => step - 1)}>Précédent</button>
+            )}
+            <button type="submit" className="primary-button" disabled={loading || (registrationStep === 1 && !emailVerified)}>
+              {registrationStep < 3 ? "Continuer" : loading ? "Création en cours…" : "Créer mon compte"}
+            </button>
           </div>
           <p className="registration-login-link">Vous avez déjà un compte ? <button type="button" onClick={() => navigate("/connexion")}>Se connecter</button></p>
         </form>
@@ -2343,6 +2744,12 @@ function workspacePath(user: AuthUser): string {
   if (user.permissions?.includes("iam.dashboard.admin")) return "/admin";
   if (user.permissions?.includes("iam.dashboard.security")) return "/dsi";
   if (user.role === "CANDIDAT") return "/espace-candidat";
+  if (user.role === "AGENT_CENTRE") return "/espace-agent-centre";
+  if (user.role === "SECRETAIRE_ACADEMIQUE") return "/espace-secretariat";
+  if (user.role === "AGENT_ADMINISTRATIF") return "/espace-agent-administratif";
+  if (user.role === "CORRECTEUR") return "/espace-correcteur";
+  if (user.role === "MEMBRE_COMMISSION") return "/modules/deliberation";
+  if (user.role === "RESPONSABLE_FACULTE") return "/modules/publication";
   return "/tableau-de-bord";
 }
 
@@ -2365,11 +2772,28 @@ export function LoginPage() {
   const [twoFactorSeconds, setTwoFactorSeconds] = useState(30);
   const [recoveryRequestVisible, setRecoveryRequestVisible] = useState(false);
   const [recoveryIdentity, setRecoveryIdentity] = useState("");
+  const actionInProgress = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void getCsrfToken().catch((cause) => {
+      if (active) {
+        setError(cause instanceof Error
+          ? cause.message
+          : "Impossible de préparer la session sécurisée.");
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleRecoveryRequest(
     event: React.FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
     setLoading(true);
     setError("");
     setSuccessMessage("");
@@ -2377,7 +2801,7 @@ export function LoginPage() {
       const csrfToken = await getCsrfToken();
       await postAuth("/account/2fa/recovery/request", csrfToken, {
         identifiant_ou_email: recoveryIdentity.trim(),
-      });
+      }, { notify: false });
       setSuccessMessage(
         "Si le compte est éligible, un lien de récupération a été envoyé."
       );
@@ -2387,6 +2811,7 @@ export function LoginPage() {
         ? cause.message
         : "Impossible d’envoyer la demande de récupération.");
     } finally {
+      actionInProgress.current = false;
       setLoading(false);
     }
   }
@@ -2407,6 +2832,7 @@ export function LoginPage() {
 
   async function handleLogin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (actionInProgress.current) return;
 
     setError("");
     setSuccessMessage("");
@@ -2416,6 +2842,7 @@ export function LoginPage() {
       return;
     }
 
+    actionInProgress.current = true;
     setLoading(true);
 
     try {
@@ -2427,7 +2854,8 @@ export function LoginPage() {
         {
           identifiant_connexion: identifier.trim(),
           password,
-        }
+        },
+        { notify: false }
       );
 
       const nextStep = response.data?.next_step;
@@ -2450,6 +2878,7 @@ export function LoginPage() {
       }
 
       if (response.data?.user) {
+        notifications.success("Connexion réussie.");
         navigate(workspacePath(response.data.user), { replace: true });
         return;
       }
@@ -2462,11 +2891,14 @@ export function LoginPage() {
           : "Impossible de se connecter au serveur."
       );
     } finally {
+      actionInProgress.current = false;
       setLoading(false);
     }
   }
 
   async function handleStartSetup() {
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
     setError("");
     setSuccessMessage("");
     setLoading(true);
@@ -2477,7 +2909,8 @@ export function LoginPage() {
       const response = await postAuth<TwoFactorSetup>(
         "/auth/2fa/setup",
         csrfToken,
-        {}
+        {},
+        { notify: false }
       );
 
       if (
@@ -2501,6 +2934,7 @@ export function LoginPage() {
           : "Impossible de démarrer la configuration 2FA."
       );
     } finally {
+      actionInProgress.current = false;
       setLoading(false);
     }
   }
@@ -2509,6 +2943,7 @@ export function LoginPage() {
     event: React.FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
+    if (actionInProgress.current) return;
 
     setError("");
     setSuccessMessage("");
@@ -2518,6 +2953,7 @@ export function LoginPage() {
       return;
     }
 
+    actionInProgress.current = true;
     setLoading(true);
 
     try {
@@ -2529,7 +2965,8 @@ export function LoginPage() {
           csrfToken,
           {
             code: code.trim(),
-          }
+          },
+          { notify: false }
         );
 
         if (!response.data?.user) {
@@ -2550,10 +2987,12 @@ export function LoginPage() {
         csrfToken,
         {
           code: code.trim(),
-        }
+        },
+        { notify: false }
       );
 
       if (response.data?.user) {
+        notifications.success("Connexion réussie.");
         navigate(workspacePath(response.data.user), { replace: true });
         return;
       }
@@ -2566,6 +3005,7 @@ export function LoginPage() {
           : "Code de vérification incorrect."
       );
     } finally {
+      actionInProgress.current = false;
       setLoading(false);
     }
   }
@@ -2610,8 +3050,11 @@ export function LoginPage() {
   }
 
   async function handleFinishSetup() {
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
+    setLoading(true);
     try {
-      const response = await getAuth<{ user: AuthUser }>("/auth/me");
+      const response = await getCurrentUser();
       if (response.data?.user) {
         navigate(workspacePath(response.data.user), { replace: true });
       }
@@ -2619,6 +3062,9 @@ export function LoginPage() {
       setError(cause instanceof Error
         ? cause.message
         : "Impossible d’ouvrir votre espace après la configuration 2FA.");
+    } finally {
+      actionInProgress.current = false;
+      setLoading(false);
     }
   }
 
@@ -2631,7 +3077,10 @@ export function LoginPage() {
   }
 
   return (
-    <main className="login-page auth-page">
+    <main className="login-page auth-page auth-scene login-scene">
+      <div className="auth-background auth-background-login" aria-hidden="true">
+        <UniversityVisual variant="login" />
+      </div>
       <header className="public-header auth-login-header">
         <button type="button" className="public-brand" onClick={() => navigate("/")}>
           <span className="brand-logo"><GraduationCap size={27} /></span>
@@ -3023,7 +3472,6 @@ export function LoginPage() {
           <LockKeyhole size={14} /> Connexion sécurisée
         </span>
       </section>
-      <UniversityVisual variant="login" />
       </div>
     </main>
   );

@@ -1,24 +1,61 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
-import AdminLayout from "../shared/layouts/AdminLayout";
+import { getCurrentUser } from "../modules/iam/services/authService";
 
-import {
-  DashboardPage,
-  AccountsPage,
-  RolesPage,
-  AuditPage,
-  LoginPage,
-  LandingPage,
-  CandidateRegistrationPage,
-  AccountActivationPage,
-  ForgotPasswordPage,
-  ResetPasswordPage,
-  TwoFactorRecoveryPage,
-  ModulePlaceholderPage,
-  CandidateSpacePage,
-} from "../modules/iam/pages/IamPages";
-import { getAuth } from "../modules/iam/services/authService";
+const AdminLayout = lazy(() => import("../shared/layouts/AdminLayout"));
+const DashboardPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.DashboardPage })));
+const AccountsPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.AccountsPage })));
+const RolesPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.RolesPage })));
+const AuditPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.AuditPage })));
+const LoginPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.LoginPage })));
+const LandingPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.LandingPage })));
+const CandidateRegistrationPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.CandidateRegistrationPage })));
+const AccountActivationPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.AccountActivationPage })));
+const ForgotPasswordPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.ResetPasswordPage })));
+const TwoFactorRecoveryPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.TwoFactorRecoveryPage })));
+const ModulePlaceholderPage = lazy(() => import("../modules/iam/pages/IamPages")
+  .then((module) => ({ default: module.ModulePlaceholderPage })));
+const CandidateSpacePage = lazy(() => import("../modules/candidature/pages/CandidaturePages")
+  .then((module) => ({ default: module.CandidateSpacePage })));
+const AgentCentreSpacePage = lazy(() => import("../modules/candidature/pages/AgentCentrePages")
+  .then((module) => ({ default: module.AgentCentreSpacePage })));
+const AdministrativeVerificationPage = lazy(() => import("../modules/verification/pages/VerificationPages")
+  .then((module) => ({ default: module.AdministrativeVerificationPage })));
+const SecretaryVerificationPage = lazy(() => import("../modules/verification/pages/VerificationPages")
+  .then((module) => ({ default: module.SecretaryVerificationPage })));
+const CandidateConvocationPage = lazy(() => import("../modules/convocation/pages/ConvocationPages")
+  .then((module) => ({ default: module.CandidateConvocationPage })));
+const SecretaryConvocationPage = lazy(() => import("../modules/convocation/pages/ConvocationPages")
+  .then((module) => ({ default: module.SecretaryConvocationPage })));
+const CorrectorEvaluationPage = lazy(() => import("../modules/evaluation/pages/EvaluationPages")
+  .then((module) => ({ default: module.CorrectorEvaluationPage })));
+const SecretaryEvaluationPage = lazy(() => import("../modules/evaluation/pages/EvaluationPages")
+  .then((module) => ({ default: module.SecretaryEvaluationPage })));
+const DeliberationPage = lazy(() => import("../modules/packages/pages/PackagePages")
+  .then((module) => ({ default: module.DeliberationPage })));
+const InteropPage = lazy(() => import("../modules/packages/pages/PackagePages")
+  .then((module) => ({ default: module.InteropPage })));
+const NotificationPage = lazy(() => import("../modules/packages/pages/PackagePages")
+  .then((module) => ({ default: module.NotificationPage })));
+const ParametragePage = lazy(() => import("../modules/packages/pages/PackagePages")
+  .then((module) => ({ default: module.ParametragePage })));
+const PublicationPage = lazy(() => import("../modules/packages/pages/PackagePages")
+  .then((module) => ({ default: module.PublicationPage })));
+const WorkflowPage = lazy(() => import("../modules/packages/pages/PackagePages")
+  .then((module) => ({ default: module.WorkflowPage })));
 
 function ProtectedRoute({
   children,
@@ -35,13 +72,7 @@ function ProtectedRoute({
   useEffect(() => {
     let mounted = true;
 
-    getAuth<{
-      user: {
-        role?: string;
-        roles?: Array<{ role_code: string }>;
-        permissions?: string[];
-      };
-    }>("/auth/me")
+    getCurrentUser()
       .then((response) => {
         const user = response.data?.user;
         const roles = user?.roles?.map((role) => role.role_code)
@@ -88,12 +119,7 @@ function StaffHomeRedirect() {
 
   useEffect(() => {
     let mounted = true;
-    getAuth<{
-      user: {
-        role?: string;
-        permissions?: string[];
-      };
-    }>("/auth/me")
+    getCurrentUser()
       .then(({ data }) => {
         const user = data?.user;
         const permissions = user?.permissions ?? [];
@@ -103,7 +129,19 @@ function StaffHomeRedirect() {
             ? "/dsi"
             : user?.role === "CANDIDAT"
               ? "/espace-candidat"
-              : "/modules/candidature";
+              : user?.role === "AGENT_CENTRE"
+                ? "/espace-agent-centre"
+                : user?.role === "SECRETAIRE_ACADEMIQUE"
+                  ? "/espace-secretariat"
+                  : user?.role === "AGENT_ADMINISTRATIF"
+                    ? "/espace-agent-administratif"
+                    : user?.role === "CORRECTEUR"
+                      ? "/espace-correcteur"
+                      : user?.role === "MEMBRE_COMMISSION"
+                        ? "/modules/deliberation"
+                        : user?.role === "RESPONSABLE_FACULTE"
+                          ? "/modules/publication"
+                          : "/modules/candidature";
         if (mounted) setDestination(path);
       })
       .catch(() => {
@@ -123,6 +161,7 @@ function StaffHomeRedirect() {
 export default function App() {
   return (
     <BrowserRouter>
+      <Suspense fallback={<div className="session-loading">Chargement de la page…</div>}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
 
@@ -133,20 +172,13 @@ export default function App() {
         <Route path="/reinitialiser-mot-de-passe" element={<ResetPasswordPage />} />
         <Route path="/recuperation-2fa" element={<TwoFactorRecoveryPage />} />
         <Route
-          path="/espace-candidat"
           element={
-            <ProtectedRoute allowedRoles={["CANDIDAT"]}>
-              <CandidateSpacePage />
-            </ProtectedRoute>
-          }
-        />
-
-        <Route element={
           <ProtectedRoute allowedRoles={[
             "AGENT_CENTRE",
             "AGENT_ADMINISTRATIF",
             "SECRETAIRE_ACADEMIQUE",
             "CORRECTEUR",
+            "CANDIDAT",
             "MEMBRE_COMMISSION",
             "RESPONSABLE_FACULTE",
             "ADMINISTRATEUR",
@@ -156,6 +188,94 @@ export default function App() {
           </ProtectedRoute>
         }>
           <Route path="/tableau-de-bord" element={<StaffHomeRedirect />} />
+          <Route
+            path="/espace-candidat"
+            element={
+              <ProtectedRoute allowedRoles={["CANDIDAT"]}>
+                <CandidateSpacePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/espace-agent-centre"
+            element={
+              <ProtectedRoute allowedRoles={["AGENT_CENTRE"]}>
+                <AgentCentreSpacePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/espace-secretariat"
+            element={
+              <ProtectedRoute allowedRoles={["SECRETAIRE_ACADEMIQUE"]} requiredPermission="p3.dossiers.list">
+                <SecretaryVerificationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/espace-agent-administratif"
+            element={
+              <ProtectedRoute allowedRoles={["AGENT_ADMINISTRATIF"]} requiredPermission="p3.dossiers.list">
+                <AdministrativeVerificationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/espace-convocation"
+            element={
+              <ProtectedRoute allowedRoles={["SECRETAIRE_ACADEMIQUE"]} requiredPermission="p4.convocation.manage">
+                <SecretaryConvocationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/espace-ma-convocation"
+            element={
+              <ProtectedRoute allowedRoles={["CANDIDAT"]} requiredPermission="p4.convocation.read">
+                <CandidateConvocationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/espace-evaluation-secretaire"
+            element={
+              <ProtectedRoute allowedRoles={["SECRETAIRE_ACADEMIQUE"]} requiredPermission="p5.results.control">
+                <SecretaryEvaluationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/espace-correcteur"
+            element={
+              <ProtectedRoute allowedRoles={["CORRECTEUR"]}>
+                <CorrectorEvaluationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/modules/deliberation"
+            element={<ProtectedRoute><DeliberationPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/modules/publication"
+            element={<ProtectedRoute><PublicationPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/modules/parametrage"
+            element={<ProtectedRoute><ParametragePage /></ProtectedRoute>}
+          />
+          <Route
+            path="/modules/workflow"
+            element={<ProtectedRoute><WorkflowPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/modules/notification"
+            element={<ProtectedRoute allowedRoles={["ADMINISTRATEUR"]}><NotificationPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/modules/interop"
+            element={<ProtectedRoute allowedRoles={["DSI"]}><InteropPage /></ProtectedRoute>}
+          />
 
           <Route
             path="/admin"
@@ -223,6 +343,7 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/connexion" replace />} />
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

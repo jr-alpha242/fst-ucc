@@ -70,21 +70,40 @@ use FstUcc\Backend\Modules\Audit\Controllers\AuditController;
 use FstUcc\Backend\Modules\Workflow\Repositories\WorkflowRepository;
 use FstUcc\Backend\Modules\Workflow\Services\WorkflowService;
 
+// Verification P3
+use FstUcc\Backend\Modules\Verification\Controllers\InstructionController;
+use FstUcc\Backend\Modules\Verification\Repositories\InstructionRepository;
+use FstUcc\Backend\Modules\Verification\Services\InstructionService;
+// Convocation P4
+use FstUcc\Backend\Modules\Convocation\Controllers\ConvocationController;
+use FstUcc\Backend\Modules\Convocation\Repositories\ConvocationRepository;
+use FstUcc\Backend\Modules\Convocation\Services\ConvocationService;
+// Evaluation P5
+use FstUcc\Backend\Modules\Evaluation\Controllers\EvaluationController;
+use FstUcc\Backend\Modules\Evaluation\Repositories\EvaluationRepository;
+use FstUcc\Backend\Modules\Evaluation\Services\EvaluationService;
+use FstUcc\Backend\Modules\Evaluation\Services\AnonymatEncryptionService;
+// P6-P12
+use FstUcc\Backend\Modules\Deliberation\Controllers\DeliberationController;
+use FstUcc\Backend\Modules\Deliberation\Repositories\DeliberationRepository;
+use FstUcc\Backend\Modules\Deliberation\Services\DeliberationService;
+use FstUcc\Backend\Modules\Publication\Controllers\PublicationController;
+use FstUcc\Backend\Modules\Parametrage\Controllers\ParametrageController;
+use FstUcc\Backend\Modules\Workflow\Controllers\WorkflowController;
+use FstUcc\Backend\Modules\Notification\Controllers\NotificationController;
+use FstUcc\Backend\Modules\Interop\Controllers\InteropController;
+
 AppBootstrap::boot();
 
 try {
-
-    // =====================================================
+ 
     // 1. CONNEXION À LA BASE DE DONNÉES MÉTIER
-    // =====================================================
-
+   
     $database = Database::getMetierConnection();
+    $evaluationDatabase = Database::getEvaluationConnection();
 
-
-    // =====================================================
     // 2. REPOSITORIES IAM
-    // =====================================================
-
+    
     $userRepository = new UserRepository($database);
 
     $totpRepository = new TotpRepository($database);
@@ -93,12 +112,9 @@ try {
 
     $accountTokenRepository = new AccountTokenRepository($database);
     $rolePermissionRepository = new RolePermissionRepository($database);
-
-
-    // =====================================================
+  
     // 3. CHIFFREMENT 2FA
-    // =====================================================
-
+  
     $encryptionKey = $_ENV['APP_2FA_ENCRYPTION_KEY'] ?? '';
 
     if (!is_string($encryptionKey) || trim($encryptionKey) === '') {
@@ -129,24 +145,14 @@ try {
         $recoveryCodeService
     );
 
-
-    // =====================================================
-    // 5. GESTION DES SESSIONS
-    // =====================================================
+    // 5. GESTION DES SESSIONS 
 
     $sessionManager = new SessionManager();
 
-
-    // =====================================================
     // 6. AUTHENTIFICATION
-    // =====================================================
-
     $authService = new AuthService($userRepository);
 
-
-    // =====================================================
     // 7. RATE LIMIT
-    // =====================================================
 
     $rateLimitKey = $_ENV['APP_RATE_LIMIT_KEY'] ?? '';
 
@@ -162,9 +168,7 @@ try {
     );
 
 
-    // =====================================================
     // 8. SERVICE EMAIL
-    // =====================================================
 
     $emailService = new EmailService(
         $_ENV['BREVO_API_KEY'] ?? '',
@@ -190,7 +194,8 @@ try {
         $emailService,
         $frontendUrl,
         $auditService,
-        $totpRepository
+        $totpRepository,
+        hash('sha256', $rateLimitKey . ':candidate-registration')
     );
 
 
@@ -349,6 +354,110 @@ try {
         $profilCandidatService,
         $sessionManager,
         $auditService
+    );
+
+    // =====================================================
+    // 17B. MODULE P3 — VÉRIFICATION ET INSTRUCTION
+    // =====================================================
+
+    $instructionRepository = new InstructionRepository($database);
+    $instructionService = new InstructionService(
+        $database,
+        $instructionRepository,
+        $workflowService,
+        $auditService
+    );
+    $instructionController = new InstructionController(
+        new Request(),
+        $instructionService,
+        $sessionManager,
+        $documentsDirectory
+    );
+
+    // =====================================================
+    // 17C. MODULE P4 — CONVOCATION
+    // =====================================================
+
+    $convocationRepository = new ConvocationRepository($database);
+    $convocationService = new ConvocationService(
+        $database,
+        $convocationRepository,
+        $auditService,
+        $emailService
+    );
+    $convocationController = new ConvocationController(
+        new Request(),
+        $convocationService,
+        $sessionManager
+    );
+
+    // =====================================================
+    // 17D. MODULE P5 — ÉVALUATION ANONYMISÉE
+    // =====================================================
+
+    $evaluationRepository = new EvaluationRepository(
+        $evaluationDatabase,
+        $database
+    );
+    $evaluationService = new EvaluationService(
+        $evaluationRepository,
+        $auditService,
+        new AnonymatEncryptionService(
+            $_ENV['APP_ANONYMAT_ENCRYPTION_KEY'] ?? ''
+        )
+    );
+    $evaluationController = new EvaluationController(
+        new Request(),
+        $evaluationService,
+        $sessionManager
+    );
+
+    // =====================================================
+    // 17E. MODULES P6 À P12
+    // =====================================================
+
+    $deliberationRepository = new DeliberationRepository(
+        $database,
+        $evaluationDatabase
+    );
+    $deliberationService = new DeliberationService(
+        $deliberationRepository,
+        $auditService,
+        $evaluationDatabase,
+        new AnonymatEncryptionService(
+            $_ENV['APP_ANONYMAT_ENCRYPTION_KEY'] ?? ''
+        )
+    );
+    $deliberationController = new DeliberationController(
+        new Request(),
+        $deliberationService,
+        $sessionManager
+    );
+
+    $publicationController = new PublicationController(
+        new Request(),
+        $database,
+        $sessionManager
+    );
+    $parametrageController = new ParametrageController(
+        new Request(),
+        $database,
+        $sessionManager,
+        $auditService
+    );
+    $workflowController = new WorkflowController(
+        new Request(),
+        $database,
+        $workflowService
+    );
+    $notificationController = new NotificationController(
+        new Request(),
+        $database,
+        $emailService
+    );
+    $interopController = new InteropController(
+        new Request(),
+        $database
     );
 
 
@@ -641,6 +750,16 @@ try {
         [$accountController, 'registerCandidate']
     );
 
+    $router->post(
+        '/api/account/register-candidate/email-code',
+        [$accountController, 'requestCandidateRegistrationCode']
+    );
+
+    $router->post(
+        '/api/account/register-candidate/email-verify',
+        [$accountController, 'verifyCandidateRegistrationCode']
+    );
+
     $router->get(
         '/api/account/birthplaces',
         [$accountController, 'birthPlaces']
@@ -779,7 +898,17 @@ try {
     $router->post(
         '/api/candidatures',
         [$candidatureController, 'create'],
-        true
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.create'
+    );
+
+    $router->get(
+        '/api/candidatures/referentiels',
+        [$candidatureController, 'referenceData'],
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.read'
     );
 
 
@@ -790,7 +919,9 @@ try {
     $router->post(
         '/api/candidatures/submit',
         [$candidatureController, 'submit'],
-        true
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.submit'
     );
 
 
@@ -801,7 +932,49 @@ try {
     $router->post(
         '/api/candidatures/enregistrer-au-centre',
         [$agentCentreController, 'register'],
-        true
+        true,
+        [Role::AGENT_CENTRE],
+        'p2.agent_center.manage'
+    );
+
+    $router->get(
+        '/api/agent-centre/dashboard',
+        [$agentCentreController, 'dashboard'],
+        true,
+        [Role::AGENT_CENTRE],
+        'p2.agent_center.dashboard'
+    );
+
+    $router->get(
+        '/api/agent-centre/candidatures',
+        [$agentCentreController, 'index'],
+        true,
+        [Role::AGENT_CENTRE],
+        'p2.agent_center.manage'
+    );
+
+    $router->get(
+        '/api/agent-centre/candidatures/detail',
+        [$agentCentreController, 'show'],
+        true,
+        [Role::AGENT_CENTRE],
+        'p2.agent_center.manage'
+    );
+
+    $router->get(
+        '/api/agent-centre/candidats/rechercher',
+        [$agentCentreController, 'search'],
+        true,
+        [Role::AGENT_CENTRE],
+        'p2.agent_center.manage'
+    );
+
+    $router->get(
+        '/api/agent-centre/referentiels',
+        [$candidatureController, 'referenceDataForAgentCentre'],
+        true,
+        [Role::AGENT_CENTRE],
+        'p2.agent_center.manage'
     );
 
 
@@ -812,13 +985,25 @@ try {
     $router->get(
         '/api/candidatures',
         [$consultationController, 'index'],
-        true
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.read'
+    );
+
+    $router->get(
+        '/api/candidat/dashboard',
+        [$consultationController, 'dashboard'],
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.read'
     );
 
     $router->get(
         '/api/candidatures/detail',
         [$consultationController, 'show'],
-        true
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.read'
     );
 
 
@@ -829,13 +1014,17 @@ try {
     $router->post(
         '/api/candidatures/pieces/upload',
         [$pieceJustificativeController, 'upload'],
-        true
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.piece'
     );
 
     $router->get(
         '/api/candidatures/pieces/download',
         [$consultationController, 'download'],
-        true
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.read'
     );
 
 
@@ -846,13 +1035,480 @@ try {
     $router->get(
         '/api/candidat/profil',
         [$profilCandidatController, 'show'],
-        true
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.read'
     );
 
     $router->post(
         '/api/candidat/profil',
         [$profilCandidatController, 'update'],
-        true
+        true,
+        [Role::CANDIDAT],
+        'p2.candidature.read'
+    );
+
+
+    // =====================================================
+    // 32B. MODULE P3 — VÉRIFICATION ET INSTRUCTION
+    // =====================================================
+
+    $router->get(
+        '/api/p3/dossiers',
+        [$instructionController, 'index'],
+        true,
+        [Role::AGENT_ADMINISTRATIF, Role::SECRETAIRE_ACADEMIQUE],
+        'p3.dossiers.list'
+    );
+
+    $router->get(
+        '/api/p3/dossiers/detail',
+        [$instructionController, 'show'],
+        true,
+        [Role::AGENT_ADMINISTRATIF, Role::SECRETAIRE_ACADEMIQUE],
+        'p3.dossiers.list'
+    );
+
+    $router->get(
+        '/api/p3/dossiers/completude',
+        [$instructionController, 'completeness'],
+        true,
+        [Role::AGENT_ADMINISTRATIF, Role::SECRETAIRE_ACADEMIQUE],
+        'p3.dossiers.list'
+    );
+
+    $router->get(
+        '/api/p3/centres',
+        [$instructionController, 'centers'],
+        true,
+        [Role::AGENT_ADMINISTRATIF],
+        'p3.transfer.manage'
+    );
+
+    $router->get(
+        '/api/p3/pieces/download',
+        [$instructionController, 'downloadPiece'],
+        true,
+        [Role::AGENT_ADMINISTRATIF, Role::SECRETAIRE_ACADEMIQUE],
+        'p3.dossiers.list'
+    );
+
+    $router->post(
+        '/api/p3/instruction/start',
+        [$instructionController, 'start'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p3.instruction.manage'
+    );
+
+    $router->post(
+        '/api/p3/pieces/control',
+        [$instructionController, 'controlPiece'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p3.piece.control'
+    );
+
+    $router->post(
+        '/api/p3/profil/control',
+        [$instructionController, 'controlProfile'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p3.instruction.manage'
+    );
+
+    $router->post(
+        '/api/p3/correction',
+        [$instructionController, 'correction'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p3.instruction.manage'
+    );
+
+    $router->post(
+        '/api/p3/rejet',
+        [$instructionController, 'reject'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p3.instruction.manage'
+    );
+
+    $router->post(
+        '/api/p3/eligible',
+        [$instructionController, 'eligible'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p3.instruction.manage'
+    );
+
+    $router->post(
+        '/api/p3/transfert',
+        [$instructionController, 'transfer'],
+        true,
+        [Role::AGENT_ADMINISTRATIF],
+        'p3.transfer.manage'
+    );
+
+
+    // =====================================================
+    // 33A. MODULE P4 — CONVOCATION
+    // =====================================================
+
+    $router->get(
+        '/api/p4/sessions',
+        [$convocationController, 'sessions'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p4.convocation.manage'
+    );
+
+    $router->get(
+        '/api/p4/eligible',
+        [$convocationController, 'eligible'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p4.convocation.manage'
+    );
+
+    $router->get(
+        '/api/p4/salles',
+        [$convocationController, 'rooms'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p4.convocation.manage'
+    );
+
+    $router->post(
+        '/api/p4/salles',
+        [$convocationController, 'saveRoom'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p4.convocation.manage'
+    );
+
+    $router->post(
+        '/api/p4/table',
+        [$convocationController, 'assign'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p4.table.assign'
+    );
+
+    $router->post(
+        '/api/p4/generate',
+        [$convocationController, 'generate'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p4.convocation.manage'
+    );
+
+    $router->get(
+        '/api/p4/mine',
+        [$convocationController, 'mine'],
+        true,
+        [Role::CANDIDAT],
+        'p4.convocation.read'
+    );
+    $router->get(
+        '/api/p4/download',
+        [$convocationController, 'download'],
+        true,
+        [Role::CANDIDAT],
+        'p4.convocation.read'
+    );
+
+
+    // =====================================================
+    // 33B. MODULE P5 — ÉVALUATION ANONYMISÉE
+    // =====================================================
+
+    $router->post(
+        '/api/p5/anonymats/generate',
+        [$evaluationController, 'generate'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p5.anonymat.manage'
+    );
+
+    $router->post(
+        '/api/p5/copies/assign',
+        [$evaluationController, 'assign'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p5.anonymat.manage'
+    );
+
+    $router->get(
+        '/api/p5/copies',
+        [$evaluationController, 'copies'],
+        true,
+        [Role::CORRECTEUR],
+        'p5.copies.correct'
+    );
+
+    $router->get(
+        '/api/p5/copies/detail',
+        [$evaluationController, 'copy'],
+        true,
+        [Role::CORRECTEUR],
+        'p5.copies.correct'
+    );
+
+    $router->post(
+        '/api/p5/notes',
+        [$evaluationController, 'saveNote'],
+        true,
+        [Role::CORRECTEUR],
+        'p5.notes.manage'
+    );
+
+    $router->get(
+        '/api/p5/coherence',
+        [$evaluationController, 'coherence'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p5.results.control'
+    );
+
+    $router->post(
+        '/api/p5/consolidate',
+        [$evaluationController, 'consolidate'],
+        true,
+        [Role::SECRETAIRE_ACADEMIQUE],
+        'p5.results.consolidate'
+    );
+
+
+    // =====================================================
+    // 33C. MODULES P6 À P12
+    // =====================================================
+
+    $router->post(
+        '/api/p6/seuil',
+        [$deliberationController, 'threshold'],
+        true,
+        [Role::MEMBRE_COMMISSION],
+        'p6.deliberation.manage'
+    );
+    $router->get(
+        '/api/p6/liste-provisoire',
+        [$deliberationController, 'provisional'],
+        true,
+        [Role::MEMBRE_COMMISSION, Role::RESPONSABLE_FACULTE],
+        'p6.deliberation.manage'
+    );
+    $router->post(
+        '/api/p6/cloture',
+        [$deliberationController, 'close'],
+        true,
+        [Role::MEMBRE_COMMISSION, Role::RESPONSABLE_FACULTE],
+        'p6.deliberation.close'
+    );
+    $router->get(
+        '/api/p6/cas-limites',
+        [$deliberationController, 'limitCases'],
+        true,
+        [Role::MEMBRE_COMMISSION, Role::RESPONSABLE_FACULTE],
+        'p6.deliberation.manage'
+    );
+    $router->post(
+        '/api/p6/arbitrage',
+        [$deliberationController, 'arbitrate'],
+        true,
+        [Role::MEMBRE_COMMISSION],
+        'p6.deliberation.manage'
+    );
+    $router->post(
+        '/api/p6/decisions',
+        [$deliberationController, 'produceDecisions'],
+        true,
+        [Role::MEMBRE_COMMISSION, Role::RESPONSABLE_FACULTE],
+        'p6.deliberation.close'
+    );
+
+    $router->post(
+        '/api/p7/publication/programmer',
+        [$publicationController, 'schedule'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p7.publication.manage'
+    );
+    $router->post(
+        '/api/p7/resultats/produire',
+        [$publicationController, 'produce'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p7.publication.manage'
+    );
+    $router->post(
+        '/api/p7/publication',
+        [$publicationController, 'publish'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p7.publication.manage'
+    );
+    $router->get(
+        '/api/p7/resultat',
+        [$publicationController, 'mine'],
+        true,
+        [Role::CANDIDAT],
+        'p7.result.read'
+    );
+
+    $router->get(
+        '/api/p8/parametrage',
+        [$parametrageController, 'index'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p8.param.manage'
+    );
+    $router->post(
+        '/api/p8/session',
+        [$parametrageController, 'updateSession'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p8.param.manage'
+    );
+    $router->post(
+        '/api/p8/sessions',
+        [$parametrageController, 'createSession'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p8.param.manage'
+    );
+    $router->post(
+        '/api/p8/series',
+        [$parametrageController, 'updateSeries'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p8.param.manage'
+    );
+    $router->post(
+        '/api/p8/delai',
+        [$parametrageController, 'updateRegularizationDelay'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p8.param.manage'
+    );
+    $router->post(
+        '/api/p8/agents/rattacher',
+        [$parametrageController, 'attachAgent'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p8.param.manage'
+    );
+    $router->post(
+        '/api/p8/centres',
+        [$parametrageController, 'saveCenter'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p8.param.manage'
+    );
+    $router->post(
+        '/api/p8/centres/supprimer',
+        [$parametrageController, 'deleteCenter'],
+        true,
+        [Role::RESPONSABLE_FACULTE],
+        'p8.param.manage'
+    );
+
+    $router->get(
+        '/api/p9/historique',
+        [$workflowController, 'history'],
+        true,
+        [Role::ADMINISTRATEUR],
+        'p9.workflow.manage'
+    );
+    $router->post(
+        '/api/p9/expirer-regularisations',
+        [$workflowController, 'expireRegularizations'],
+        true,
+        [Role::ADMINISTRATEUR],
+        'p9.workflow.manage'
+    );
+
+    $router->post(
+        '/api/p11/notifications',
+        [$notificationController, 'queue'],
+        true,
+        [Role::ADMINISTRATEUR],
+        'p11.notification.manage'
+    );
+    $router->get(
+        '/api/p11/notifications',
+        [$notificationController, 'index'],
+        true,
+        [Role::ADMINISTRATEUR],
+        'p11.notification.manage'
+    );
+    $router->post(
+        '/api/p11/notifications/retry',
+        [$notificationController, 'retry'],
+        true,
+        [Role::ADMINISTRATEUR],
+        'p11.notification.manage'
+    );
+    $router->get(
+        '/api/p11/modeles',
+        [$notificationController, 'templates'],
+        true,
+        [Role::ADMINISTRATEUR],
+        'p11.notification.manage'
+    );
+    $router->post(
+        '/api/p11/modeles',
+        [$notificationController, 'upsertTemplate'],
+        true,
+        [Role::ADMINISTRATEUR],
+        'p11.notification.manage'
+    );
+
+    $router->get(
+        '/api/p10/audit/export',
+        [$auditController, 'export'],
+        true,
+        [Role::DSI],
+        'p10.audit.export'
+    );
+
+    $router->get(
+        '/api/p12/resultats-publies',
+        [$interopController, 'published'],
+        true,
+        [Role::DSI],
+        'p12.results.read'
+    );
+    $router->get(
+        '/api/p12/export',
+        [$interopController, 'export'],
+        true,
+        [Role::DSI],
+        'p12.integration.manage'
+    );
+    $router->post(
+        '/api/p12/acces',
+        [$interopController, 'createAccess'],
+        true,
+        [Role::DSI],
+        'p12.integration.manage'
+    );
+    $router->get(
+        '/api/p12/acces',
+        [$interopController, 'indexAccesses'],
+        true,
+        [Role::DSI],
+        'p12.integration.manage'
+    );
+    $router->post(
+        '/api/p12/acces/revoquer',
+        [$interopController, 'revoke'],
+        true,
+        [Role::DSI],
+        'p12.integration.manage'
+    );
+    $router->get(
+        '/api/externe/p12/resultats-publies',
+        [$interopController, 'externalPublished']
     );
 
 

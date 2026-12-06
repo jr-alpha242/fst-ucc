@@ -78,6 +78,20 @@ final class ConsultationCandidatureController
         }
     }
 
+    public function dashboard(): void
+    {
+        $user = $this->getCandidateUser();
+        try {
+            Response::success(
+                'Tableau de bord candidat récupéré.',
+                $this->service->getMyDashboard((int) $user['id'])
+            );
+        } catch (Throwable $exception) {
+            error_log('Erreur tableau de bord candidat : ' . $exception);
+            Response::error('Impossible de charger le tableau de bord.', 500);
+        }
+    }
+
     /**
      * GET /api/candidatures/detail?id_candidature=3
      */

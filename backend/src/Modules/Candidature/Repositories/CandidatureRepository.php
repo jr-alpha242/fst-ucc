@@ -71,6 +71,50 @@ final class CandidatureRepository
         return $year !== false ? (string) $year : null;
     }
 
+    public function getReferenceData(): array
+    {
+        $sessions = $this->connection->query(
+            "SELECT id_session, libelle, annee_academique,
+                    date_debut_depot, date_limite_depot, date_test
+             FROM sessions_admission
+             WHERE date_debut_depot <= CURRENT_DATE
+               AND date_limite_depot >= CURRENT_DATE
+             ORDER BY date_limite_depot ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $filieres = $this->connection->query(
+            "SELECT id_filiere, code, libelle, description
+             FROM filieres
+             ORDER BY libelle ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $centres = $this->connection->query(
+            "SELECT id_centre, code, libelle, localisation, type_centre
+             FROM centres_collecte
+             ORDER BY libelle ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'sessions' => $sessions,
+            'filieres' => $filieres,
+            'centres' => $centres
+        ];
+    }
+
+    public function getSessionDepotWindow(int $sessionId): ?array
+    {
+        $statement = $this->connection->prepare(
+            'SELECT date_debut_depot, date_limite_depot
+             FROM sessions_admission
+             WHERE id_session = :session_id
+             LIMIT 1'
+        );
+        $statement->execute(['session_id' => $sessionId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : $row;
+    }
+
     /**
      * Vérifie si le candidat possède déjà une candidature
      * pour cette session.
@@ -207,6 +251,7 @@ final class CandidatureRepository
             SELECT
                 c.id_candidature,
                 c.numero_candidature,
+                c.id_session,
                 c.etat_workflow
             FROM candidatures c
             INNER JOIN candidats ca

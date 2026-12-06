@@ -89,4 +89,94 @@ final class AgentCentreController
             );
         }
     }
+
+    public function dashboard(): void
+    {
+        $centerId = $this->getAuthorizedCenterId();
+        Response::success(
+            'Tableau de bord du centre récupéré.',
+            $this->service->getDashboard($centerId)
+        );
+    }
+
+    public function index(): void
+    {
+        $centerId = $this->getAuthorizedCenterId();
+        $rows = $this->service->listCenterCandidatures($centerId);
+        Response::success(
+            'Candidatures du centre récupérées.',
+            [
+                'nombre' => count($rows),
+                'candidatures' => $rows
+            ]
+        );
+    }
+
+    public function show(): void
+    {
+        $centerId = $this->getAuthorizedCenterId();
+        $id = filter_var(
+            $_GET['id_candidature'] ?? null,
+            FILTER_VALIDATE_INT
+        );
+        if (!$id || $id <= 0) {
+            Response::error('Identifiant de candidature invalide.', 422);
+        }
+
+        $row = $this->service->getCenterCandidature(
+            $centerId,
+            (int) $id
+        );
+        if ($row === null) {
+            Response::error('Candidature introuvable dans ce centre.', 404);
+        }
+
+        Response::success(
+            'Détail de la candidature récupéré.',
+            ['candidature' => $row]
+        );
+    }
+
+    public function search(): void
+    {
+        $centerId = $this->getAuthorizedCenterId();
+        $search = isset($_GET['search'])
+            ? trim((string) $_GET['search'])
+            : '';
+        $rows = $this->service->searchCenterCandidates(
+            $centerId,
+            $search
+        );
+        Response::success(
+            'Recherche de candidats effectuée.',
+            [
+                'nombre' => count($rows),
+                'candidats' => $rows
+            ]
+        );
+    }
+
+    private function getAuthorizedCenterId(): int
+    {
+        $user = $this->sessionManager->getUser();
+        if (
+            $user === null
+            || ($user['role'] ?? null) !== 'AGENT_CENTRE'
+        ) {
+            Response::error('Accès réservé aux agents de centre.', 403);
+        }
+
+        $centerId = filter_var(
+            $user['id_centre'] ?? null,
+            FILTER_VALIDATE_INT
+        );
+        if (!$centerId || $centerId <= 0) {
+            Response::error(
+                'Votre compte agent n’est pas associé à un centre.',
+                403
+            );
+        }
+        return (int) $centerId;
+    }
+
 }

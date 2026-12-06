@@ -20,6 +20,49 @@ final class CandidatureController
     ) {
     }
 
+    public function referenceData(): void
+    {
+        $user = $this->sessionManager->getUser();
+        if (
+            !$user
+            || ($user['role'] ?? null) !== 'CANDIDAT'
+        ) {
+            Response::error('Accès réservé aux candidats.', 403);
+        }
+
+        try {
+            Response::success(
+                'Référentiels P2 récupérés.',
+                $this->service->getReferenceData()
+            );
+        } catch (Throwable $exception) {
+            error_log((string) $exception);
+            Response::error('Impossible de charger les référentiels.', 500);
+        }
+    }
+
+    public function referenceDataForAgentCentre(): void
+    {
+        $user = $this->sessionManager->getUser();
+        if (
+            !$user
+            || ($user['role'] ?? null) !== 'AGENT_CENTRE'
+            || empty($user['id_centre'])
+        ) {
+            Response::error('Accès réservé à un agent de centre rattache à un centre.', 403);
+        }
+
+        try {
+            Response::success(
+                'Référentiels P2 récupérés pour l’agent de centre.',
+                $this->service->getReferenceData()
+            );
+        } catch (Throwable $exception) {
+            error_log((string) $exception);
+            Response::error('Impossible de charger les référentiels.', 500);
+        }
+    }
+
     /**
      * UC2.1 - Créer une candidature.
      */

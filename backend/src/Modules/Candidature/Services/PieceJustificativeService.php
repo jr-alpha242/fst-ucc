@@ -247,6 +247,18 @@ final class PieceJustificativeService
                     );
                 }
 
+                if (
+                    ($errorInfo[0] ?? null) === '23000'
+                    && (int) ($errorInfo[1] ?? 0) === 1062
+                    && $anciennePieceId !== null
+                ) {
+                    throw new RuntimeException(
+                        'Cette pièce a déjà été remplacée. Elle ne peut plus être remplacée une seconde fois.',
+                        0,
+                        $exception
+                    );
+                }
+
                 throw $exception;
             }
 

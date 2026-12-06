@@ -17,6 +17,7 @@ use FstUcc\Backend\Modules\Iam\Validators\AuthValidator;
 use FstUcc\Backend\Modules\Audit\Services\AuditService;
 use InvalidArgumentException;
 use LogicException;
+use Throwable;
 
 class AuthController extends Controller
 {
@@ -580,13 +581,22 @@ class AuthController extends Controller
     public function logout(): void
     {
         $user = $this->sessionManager->getUser();
-        $this->recordAuthEvent(
-            isset($user['id']) ? (int) $user['id'] : null,
-            'DECONNEXION',
-            'Session déconnectée.',
-            $user === null ? 'ANONYME' : null
-        );
-        $this->sessionManager->logout();
+        try {
+            $this->recordAuthEvent(
+                isset($user['id']) ? (int) $user['id'] : null,
+                'DECONNEXION',
+                'Session déconnectée.',
+                $user === null ? 'ANONYME' : null
+            );
+        } catch (Throwable $exception) {
+            error_log(
+                'Logout audit persistence failed ('
+                . get_class($exception)
+                . ').'
+            );
+        } finally {
+            $this->sessionManager->logout();
+        }
 
         Response::success(
             'Déconnexion réussie.'

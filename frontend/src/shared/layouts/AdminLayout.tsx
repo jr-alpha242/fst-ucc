@@ -23,7 +23,7 @@ import {
 
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { getAuth, getCsrfToken, postAuth } from "../../modules/iam/services/authService";
+import { getCurrentUser, getCsrfToken, postAuth } from "../../modules/iam/services/authService";
 
 type SessionUser = {
   identifiant?: string;
@@ -56,6 +56,8 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const permissions = user?.permissions ?? [];
   const hasPermission = (permission: string) => permissions.includes(permission);
+  const roleCodes = user?.roles?.map((role) => role.role_code)
+    ?? (user?.role ? [user.role] : []);
   const isDsiSpace = location.pathname.startsWith("/dsi");
   const isAdminSpace = hasPermission("iam.dashboard.admin");
   const isSecuritySpace = isDsiSpace || hasPermission("iam.dashboard.security");
@@ -67,7 +69,7 @@ export default function AdminLayout() {
 
   useEffect(() => {
     let mounted = true;
-    getAuth<{ user: SessionUser }>("/auth/me")
+    getCurrentUser()
       .then(({ data }) => {
         if (mounted && data?.user) setUser(data.user);
       })
@@ -97,11 +99,83 @@ export default function AdminLayout() {
     }
   }
 
-  const visibleModules = isSecuritySpace || isAdminSpace
-    ? []
-    : modules.filter((module) =>
-        module.path !== "/iam/audit" || hasPermission("iam.audit.read")
-      );
+  const workspaceModules: Array<{
+    label: string;
+    path: string;
+    icon: typeof LayoutDashboard;
+  }> = [];
+
+  if (roleCodes.includes("CANDIDAT")) {
+    workspaceModules.push(
+      { label: "Mon dossier", path: "/espace-candidat", icon: GraduationCap },
+      { label: "Ma convocation", path: "/espace-ma-convocation", icon: CalendarDays },
+    );
+  }
+  if (roleCodes.includes("AGENT_CENTRE")) {
+    workspaceModules.push(
+      { label: "Centre de collecte", path: "/espace-agent-centre", icon: GraduationCap },
+    );
+  }
+  if (hasPermission("p3.dossiers.list")) {
+    workspaceModules.push(
+      roleCodes.includes("AGENT_ADMINISTRATIF")
+        ? { label: "Instruction P3", path: "/espace-agent-administratif", icon: ClipboardCheck }
+        : { label: "Instruction P3", path: "/espace-secretariat", icon: ClipboardCheck },
+    );
+  }
+  if (hasPermission("p4.convocation.manage")) {
+    workspaceModules.push(
+      { label: "Convocations", path: "/espace-convocation", icon: CalendarDays },
+    );
+  }
+  if (hasPermission("p5.results.control")) {
+    workspaceModules.push(
+      { label: "Évaluation académique", path: "/espace-evaluation-secretaire", icon: BookOpenCheck },
+    );
+  }
+  if (hasPermission("p5.copies.correct")) {
+    workspaceModules.push(
+      { label: "Copies anonymisées", path: "/espace-correcteur", icon: ClipboardCheck },
+    );
+  }
+  if (hasPermission("p6.deliberation.manage") || hasPermission("p6.deliberation.close")) {
+    workspaceModules.push(
+      { label: "Délibération", path: "/modules/deliberation", icon: Scale },
+    );
+  }
+  if (hasPermission("p7.publication.manage")) {
+    workspaceModules.push(
+      { label: "Publication", path: "/modules/publication", icon: Megaphone },
+    );
+  }
+  if (hasPermission("p8.param.manage")) {
+    workspaceModules.push(
+      { label: "Paramétrage", path: "/modules/parametrage", icon: Settings },
+    );
+  }
+  if (hasPermission("p9.workflow.manage")) {
+    workspaceModules.push(
+      { label: "Workflow", path: "/modules/workflow", icon: GitBranch },
+    );
+  }
+  if (hasPermission("p11.notification.manage")) {
+    workspaceModules.push(
+      { label: "Notifications", path: "/modules/notification", icon: Bell },
+    );
+  }
+  if (hasPermission("p12.integration.manage")) {
+    workspaceModules.push(
+      { label: "Interopérabilité", path: "/modules/interop", icon: Plug },
+    );
+  }
+
+  const visibleModules = workspaceModules.length > 0
+    ? workspaceModules
+    : (isSecuritySpace || isAdminSpace
+      ? []
+      : modules.filter((module) =>
+          module.path !== "/iam/audit" || hasPermission("iam.audit.read")
+        ));
   const currentModule = visibleModules.find((module) =>
     location.pathname.startsWith(module.path),
   );
