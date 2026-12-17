@@ -9,6 +9,7 @@ use FstUcc\Backend\Config\Database;
 use FstUcc\Backend\Core\Request;
 use FstUcc\Backend\Core\Response;
 use FstUcc\Backend\Core\Router;
+use FstUcc\Backend\Core\CorsPolicy;
 use FstUcc\Backend\Core\Security\RateLimitService;
 use FstUcc\Backend\Core\Mail\EmailService;
 
@@ -94,13 +95,13 @@ use FstUcc\Backend\Modules\Notification\Controllers\NotificationController;
 use FstUcc\Backend\Modules\Interop\Controllers\InteropController;
 
 AppBootstrap::boot();
+CorsPolicy::handle((string) ($_ENV['APP_FRONTEND_URL'] ?? ''));
 
 try {
  
     // 1. CONNEXION À LA BASE DE DONNÉES MÉTIER
    
     $database = Database::getMetierConnection();
-    $evaluationDatabase = Database::getEvaluationConnection();
 
     // 2. REPOSITORIES IAM
     
