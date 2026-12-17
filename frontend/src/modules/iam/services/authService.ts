@@ -1,7 +1,11 @@
 import { notifications } from "../../../shared/toast";
 import { AsyncTtlCache } from "./asyncTtlCache";
 
-const API_BASE = "/api";
+const API_BASE = (
+  import.meta.env.PROD
+    ? "https://botandi.alwaysdata.net/api"
+    : import.meta.env.VITE_API_BASE_URL?.trim() || "/api"
+).replace(/\/+$/, "");
 const API_REQUEST_TIMEOUT_MS = 20_000;
 const CURRENT_USER_CACHE_TTL_MS = 5_000;
 let cachedCsrfToken: string | null = null;
@@ -55,7 +59,11 @@ export interface SetupConfirmation {
   recovery_codes: string[];
 }
 
-async function fetchApi(
+export function apiUrl(endpoint: string): string {
+  return `${API_BASE}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
+}
+
+export async function fetchApi(
   input: string,
   init: RequestInit
 ): Promise<Response> {
@@ -87,7 +95,7 @@ function invalidateCurrentUser(): void {
   currentUserCache.invalidate();
 }
 
-async function readResponse<T>(
+export async function readResponse<T>(
   response: Response
 ): Promise<ApiResponse<T>> {
   let result: ApiResponse<T>;
@@ -116,7 +124,7 @@ export async function getCsrfToken(): Promise<string> {
   if (cachedCsrfToken) return cachedCsrfToken;
   if (!csrfTokenRequest) {
     csrfTokenRequest = (async () => {
-      const response = await fetchApi(`${API_BASE}/auth/csrf`, {
+      const response = await fetchApi(apiUrl("/auth/csrf"), {
         method: "GET",
         credentials: "include",
         headers: {
@@ -152,7 +160,7 @@ export async function postAuth<T>(
   const notify = options.notify !== false;
   invalidateCurrentUser();
   try {
-    const response = await fetchApi(`${API_BASE}${endpoint}`, {
+    const response = await fetchApi(apiUrl(endpoint), {
       method: "POST",
       credentials: "include",
       headers: {
@@ -194,7 +202,7 @@ export async function getAuth<T>(
 
   const suffix = params.toString();
   const response = await fetchApi(
-    `${API_BASE}${endpoint}${suffix ? `?${suffix}` : ""}`,
+    `${apiUrl(endpoint)}${suffix ? `?${suffix}` : ""}`,
     {
       method: "GET",
       credentials: "include",
